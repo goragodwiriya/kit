@@ -33,6 +33,21 @@ test('only who has a password of now gets through, and only to the messages', as
   assert.equal((await post(password)).status, 401);
 });
 
+test('little credit: a shorter answer is asked for, and then the person is told', async () => {
+  const {say} = model;
+  const password = relay.open('c');
+  const long = (): Promise<Response> => fetch(relay.url + '/v1/messages', {method: 'POST', headers: {authorization: `Bearer ${password}`}, body: '{"model":"m","max_tokens":32000,"messages":[]}'});
+  model.say = request => (request.max_tokens > 10000 ? {status: 402, error: 'exceeds your available credits'} : [{text: 'ok'}]);
+  assert.equal((await long()).status, 200);
+  assert.equal(model.requests.at(-1).max_tokens, 8000);
+  model.say = () => ({status: 402, error: 'exceeds your available credits'});
+  const answer = await long();
+  assert.equal(answer.status, 400);
+  assert.match(await answer.text(), /เครดิตของ Test ไม่พอ/);
+  model.say = say;
+  relay.shut(password);
+});
+
 test('what a broken off answer cost is asked for afterwards', async () => {
   costs.length = 0;
   const stop = new AbortController();

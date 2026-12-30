@@ -195,6 +195,8 @@ export class Chats {
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
       CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
       CLAUDE_CODE_MAX_RETRIES: '3',
+      // OpenRouter holds back what the longest answer would cost: with 128,000 tokens $2.56 for each request to Opus
+      CLAUDE_CODE_MAX_OUTPUT_TOKENS: '32000',
       DISABLE_AUTOUPDATER: '1'
     };
   }

@@ -62,8 +62,11 @@ export interface RelayOptions {
   spent: (tag: string, usd: number, model: string) => void;
 }
 
-/** Asking again would not help */
-class TooLong extends Error {}
+/** A shorter answer that is asked for when the credit is not enough for the longest one */
+const SHORT = 8000;
+
+/** Asking again would not help: this is told to the person */
+class Hopeless extends Error {}
 
 /** What a model turned out not to know, learned from its refusals */
 interface Lacks {
@@ -85,7 +88,7 @@ export class Relay {
     this.server = http.createServer((request, response) => {
       this.handle(request, response).catch(e => {
         if (response.headersSent) response.destroy();
-        else fail(response, e instanceof TooLong ? 400 : 502, e instanceof Error ? e.message : String(e));
+        else fail(response, e instanceof Hopeless ? 400 : 502, e instanceof Error ? e.message : String(e));
       });
     });
   }
@@ -188,7 +191,7 @@ export class Relay {
       }
       const text = JSON.stringify(send);
       const fits = await route.limit?.();
-      if (fits && text.length / 4 > fits) throw new TooLong(`${route.name} ตั้งให้โมเดลอ่านได้ครั้งละ ${fits.toLocaleString('en')} โทเค็น แต่ข้อความนี้ยาวราว ${Math.round(text.length / 4).toLocaleString('en')} ตั้งค่า OLLAMA_CONTEXT_LENGTH ให้มากขึ้นแล้วเปิด ${route.name} ใหม่ หรือใช้โมเดลอื่น`);
+      if (fits && text.length / 4 > fits) throw new Hopeless(`${route.name} ตั้งให้โมเดลอ่านได้ครั้งละ ${fits.toLocaleString('en')} โทเค็น แต่ข้อความนี้ยาวราว ${Math.round(text.length / 4).toLocaleString('en')} ตั้งค่า OLLAMA_CONTEXT_LENGTH ให้มากขึ้นแล้วเปิด ${route.name} ใหม่ หรือใช้โมเดลอื่น`);
       const answer = await fetch(route.url + (route.api === 'chat' ? '/chat/completions' : url.pathname + (route.native ? url.search : '')), {
         method: 'POST',
         headers: {
@@ -204,6 +207,11 @@ export class Relay {
       });
       if (answer.ok) return {answer, size: text.length};
       const said = await answer.text();
+      if (answer.status === 402 && body.max_tokens > SHORT) {
+        body = {...body, max_tokens: SHORT};
+        continue;
+      }
+      if (answer.status === 402) throw new Hopeless(`เครดิตของ ${route.name} ไม่พอสำหรับโมเดลนี้ เติมเครดิต เลือกโมเดลที่ถูกกว่า หรือรอให้แชตอื่นที่ทำงานอยู่เสร็จก่อน`);
       const lacking = tries > 3 || ![400, 404, 422, 500].includes(answer.status) ? null : missing(said, route, has, send);
       if (!lacking) {
         const after = answer.headers.get('retry-after');
