@@ -1,5 +1,6 @@
 /** Small helpers of the window: escaping, icons, messages and dialogs */
 import arrowDown from 'lucide-static/icons/arrow-down.svg';
+import arrowLeft from 'lucide-static/icons/arrow-left.svg';
 import arrowUp from 'lucide-static/icons/arrow-up.svg';
 import ban from 'lucide-static/icons/ban.svg';
 import check from 'lucide-static/icons/check.svg';
@@ -8,23 +9,27 @@ import code from 'lucide-static/icons/square-code.svg';
 import copy from 'lucide-static/icons/copy.svg';
 import download from 'lucide-static/icons/download.svg';
 import file from 'lucide-static/icons/file-text.svg';
+import files from 'lucide-static/icons/folder-tree.svg';
 import folder from 'lucide-static/icons/folder.svg';
+import git from 'lucide-static/icons/git-compare.svg';
 import globe from 'lucide-static/icons/globe.svg';
 import paperclip from 'lucide-static/icons/paperclip.svg';
 import pencil from 'lucide-static/icons/pencil.svg';
 import play from 'lucide-static/icons/play.svg';
 import plus from 'lucide-static/icons/plus.svg';
+import quote from 'lucide-static/icons/message-square-quote.svg';
 import refresh from 'lucide-static/icons/refresh-cw.svg';
 import search from 'lucide-static/icons/search.svg';
 import settings from 'lucide-static/icons/settings.svg';
 import shield from 'lucide-static/icons/shield.svg';
 import side from 'lucide-static/icons/panel-left.svg';
 import stop from 'lucide-static/icons/square.svg';
+import terminal from 'lucide-static/icons/square-terminal.svg';
 import trash from 'lucide-static/icons/trash-2.svg';
 import undo from 'lucide-static/icons/undo-2.svg';
 import x from 'lucide-static/icons/x.svg';
 
-const ICONS = {arrowDown, arrowUp, ban, check, chevron, code, copy, download, file, folder, globe, paperclip, pencil, play, plus, refresh, search, settings, shield, side, stop, trash, undo, x};
+const ICONS = {arrowDown, arrowLeft, arrowUp, ban, check, chevron, code, copy, download, file, files, folder, git, globe, paperclip, pencil, play, plus, quote, refresh, search, settings, shield, side, stop, terminal, trash, undo, x};
 export type Icon = keyof typeof ICONS;
 
 export const esc = (value: unknown): string => String(value ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -36,6 +41,7 @@ export const toast = (text: string, style: '' | 'error' = ''): void => {
   const p = document.createElement('p');
   p.textContent = text;
   p.className = style;
+  p.onclick = () => p.remove();
   $('toasts').append(p);
   setTimeout(() => p.remove(), style ? 8000 : 2500);
 };

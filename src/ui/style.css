@@ -824,15 +824,27 @@ input:not([type=checkbox], [type=radio]), textarea, dialog select {
 .is-empty #small {
   display: none;
 }
-/* ---- Preview ---- */
-#preview {
+/* ---- Beside the chat: preview, files, git, terminal ---- */
+.panel {
+  position: relative;
   display: flex;
   flex-direction: column;
-  flex: 0 1 46%;
+  flex: 0 1 var(--panel, 46%);
   min-width: 0;
   border-left: 1px solid var(--line);
 }
-#preview header {
+.grip {
+  position: absolute;
+  inset: 0 auto 0 -4px;
+  z-index: 3;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.grip:hover, .grip:active {
+  background: color-mix(in srgb, var(--ink) 35%, transparent);
+}
+.panel header {
   display: flex;
   align-items: center;
   gap: .4rem;
@@ -840,7 +852,12 @@ input:not([type=checkbox], [type=radio]), textarea, dialog select {
   padding: 0 .75rem;
   flex: none;
 }
-#preview header strong {
+#tools_name {
+  color: var(--muted);
+  font-size: .87rem;
+  font-weight: 400;
+}
+.panel header strong {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -883,8 +900,170 @@ input:not([type=checkbox], [type=radio]), textarea, dialog select {
   overflow: auto;
   padding: .8rem;
 }
+[data-tool][aria-pressed=true]:is(.tool) {
+  background: var(--hover);
+  color: var(--ink);
+}
+.gap {
+  width: 1px;
+  height: 1.3rem;
+  margin: 0 .3rem;
+  background: var(--line);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .3rem .75rem;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#tool_files, #tool_edit, #tool_git, #tool_terminal {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+#tool_files .search {
+  flex: 1;
+}
+#tree {
+  flex: 1;
+  overflow: auto;
+  padding: .2rem .75rem 1rem;
+  font-size: .9rem;
+}
+#tree button {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+  width: 100%;
+  padding: .16rem .4rem;
+  border: 0;
+  border-radius: .4rem;
+  background: none;
+  text-align: left;
+}
+#tree button:hover {
+  background: var(--hover);
+}
+#tree svg {
+  width: .95rem;
+  height: .95rem;
+  color: var(--muted);
+}
+#tree [aria-expanded=true] svg {
+  rotate: 90deg;
+}
+#tree span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#tree div {
+  margin-left: .85rem;
+  border-left: 1px solid var(--line);
+  padding-left: .3rem;
+}
+#tree p {
+  color: var(--muted);
+}
+.panel small {
+  color: var(--muted);
+}
+#edit_name {
+  font: .85rem var(--mono);
+}
+#edit_note {
+  padding: .3rem .9rem;
+}
+#editor, #terminal {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+#terminal {
+  margin: .2rem 0 .2rem .75rem;
+}
+#terminal > div {
+  height: 100%;
+}
+#tool_git {
+  overflow: auto;
+  padding-bottom: 1rem;
+}
+#tool_git > :is(p, h3, textarea, .changes, .commits) {
+  margin: .3rem .75rem;
+}
+#tool_git > textarea {
+  width: auto;
+  flex: none;
+  resize: vertical;
+}
+#tool_git > .row {
+  flex: none;
+  flex-wrap: wrap;
+}
+#tool_git h3 {
+  margin-top: 1rem;
+  font-size: .9rem;
+}
+#tool_git summary {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .2rem .3rem;
+  border-radius: .4rem;
+  font-size: .88rem;
+  cursor: pointer;
+}
+#tool_git summary:hover {
+  background: var(--hover);
+}
+#tool_git summary span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#tool_git summary i {
+  flex: none;
+  width: 2.7rem;
+  color: var(--warn);
+  font-size: .78rem;
+  font-style: normal;
+}
+#tool_git summary .is-new {
+  color: var(--good);
+}
+#tool_git summary :is(.is-deleted, .is-conflict) {
+  color: var(--bad);
+}
+#tool_git summary code {
+  color: var(--muted);
+  font: .8rem var(--mono);
+}
+#tool_git .diff {
+  margin: .3rem 0 .8rem;
+  max-height: 28rem;
+  padding: .5rem 0;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: .7rem;
+  background: var(--side);
+  font: .8rem/1.6 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 1000px) {
-  #preview {
+  .grip {
+    display: none;
+  }
+  .panel {
     position: fixed;
     inset: 0;
     z-index: 5;

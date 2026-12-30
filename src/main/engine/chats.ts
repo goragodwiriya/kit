@@ -368,7 +368,7 @@ class Chat {
     if (store.chat(id)) this.tellState();
   }
 
-  /** What was said in a chat that Claude Code has no session of: brought over from the website */
+  /** What was said in a chat that Claude Code has no session of: it came from the website that Kit follows */
   private earlier(): string {
     const text = this.owner.o.store.messages(this.row.id).map(m => `${m.role === 'user' ? 'User' : 'You'}: ${m.text ?? (m.parts || []).filter(p => p.type === 'text').map(p => p.text).join('\n\n')}`).join('\n\n');
     return text ? `This chat goes on from an earlier one. What was said there:\n<earlier_conversation>\n${text.length > MAX_EARLIER ? '…' + text.slice(-MAX_EARLIER) : text}\n</earlier_conversation>\n\nThe user now writes:\n` : '';

@@ -11,14 +11,18 @@ import type {Action, Actions, Attachment, News, State} from '../shared/types.ts'
 import {Catalog} from './catalog.ts';
 import {Chats} from './engine/chats.ts';
 import {Refused, look, resolve} from './engine/projects.ts';
-import {bringOver, findOld, readOld} from './old.ts';
+import {pdfText} from './pdftext.ts';
 import {Relay} from './relay.ts';
 import {Store} from './store.ts';
+import {Terminals} from './terminals.ts';
+import {Workspace} from './workspace.ts';
 
 const MAX_TEXT = 300_000;
 const MAX_IMAGE = 5_000_000;
-const KINDS: Record<string, string> = {html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', txt: 'text/plain'};
-const PAGE_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src preview:; base-uri 'none'; form-action 'none'";
+const TEXT = ';charset=utf-8';
+const KINDS: Record<string, string> = {html: 'text/html' + TEXT, js: 'text/javascript' + TEXT, css: 'text/css' + TEXT, svg: 'image/svg+xml' + TEXT, png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', txt: 'text/plain' + TEXT, wasm: 'application/wasm'};
+/** wasm: decoders for pictures in PDF files */
+const PAGE_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src preview:; base-uri 'none'; form-action 'none'";
 /** A page written by a model: libraries may load from https; nothing it does reaches this program or another server */
 const PREVIEW_CSP = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob: https:; style-src 'unsafe-inline' data: https:; img-src data: blob: https:; "
   + "font-src data: https:; media-src data: blob: https:; worker-src blob: data:; form-action 'none'";
@@ -28,7 +32,7 @@ const home = process.env.KIT_HOME || app.getPath('userData');
 const upstream = process.env.KIT_UPSTREAM || undefined;
 app.setPath('userData', home);
 fs.mkdirSync(home, {recursive: true, mode: 0o700});
-protocol.registerSchemesAsPrivileged([{scheme: 'app', privileges: {standard: true, secure: true}}, {scheme: 'preview', privileges: {standard: true, secure: true}}]);
+protocol.registerSchemesAsPrivileged([{scheme: 'app', privileges: {standard: true, secure: true, supportFetchAPI: true}}, {scheme: 'preview', privileges: {standard: true, secure: true}}]);
 if (!app.requestSingleInstanceLock()) app.exit();
 
 let window: BrowserWindow | null = null;
@@ -75,7 +79,11 @@ const start = async (): Promise<void> => {
 
   const relay = new Relay({key: () => key, spent: (tag, usd) => chats.spent(tag, usd), upstream});
   await relay.start();
-  const chats = new Chats({home, store, relay, query, structuredPatch, tell: news => tell(news), windowOf: id => catalog.windowOf(id), path: await shellPath()});
+  const PATH = await shellPath();
+  const chats = new Chats({home, store, relay, query, structuredPatch, tell: news => tell(news), windowOf: id => catalog.windowOf(id), path: PATH});
+  const workspace = new Workspace(PATH);
+  const terminals = new Terminals({PATH, tell: news => tell(news)});
+  let unsaved = 0;
 
   // ---- The window -----------------------------------------------------------
   const tell = (news: News): void => {
@@ -98,7 +106,7 @@ const start = async (): Promise<void> => {
 
   const file = (name: string, folder: string, csp = PAGE_CSP): Response => {
     try {
-      return new Response(new Uint8Array(fs.readFileSync(path.join(folder, path.basename(name)))), {headers: {'content-type': (KINDS[name.split('.').pop()!] || 'application/octet-stream') + ';charset=utf-8', 'content-security-policy': csp}});
+      return new Response(new Uint8Array(fs.readFileSync(path.join(folder, path.basename(name)))), {headers: {'content-type': (KINDS[name.split('.').pop()!] || 'application/octet-stream'), 'content-security-policy': csp}});
     } catch {
       return new Response('', {status: 404});
     }
@@ -129,9 +137,12 @@ const start = async (): Promise<void> => {
     });
     made.on('close', event => {
       store.set('window', JSON.stringify({...made.getNormalBounds(), maximized: made.isMaximized()}));
-      if (chats.running.length && dialog.showMessageBoxSync(made, {
-        type: 'question', message: `AI ยังทำงานอยู่ ${chats.running.length} แชต`, detail: 'ปิดตอนนี้งานจะหยุดกลางทาง เปิดมาแล้วสั่งให้ทำต่อได้', buttons: ['ยังไม่ปิด', 'หยุดงานแล้วปิด'], defaultId: 0, cancelId: 0
-      }) === 0) event.preventDefault();
+      const lost = [
+        chats.running.length ? `AI ยังทำงานอยู่ ${chats.running.length} แชต งานจะหยุดกลางทาง เปิดมาแล้วสั่งให้ทำต่อได้` : '',
+        unsaved ? `มีไฟล์ที่แก้แล้วยังไม่ได้บันทึก ${unsaved} ไฟล์ การแก้จะหาย` : '',
+        terminals.running.length ? `เทอร์มินัลยังรันอยู่: ${terminals.running.join(', ')}` : ''
+      ].filter(Boolean);
+      if (lost.length && dialog.showMessageBoxSync(made, {type: 'question', message: 'ปิด Kit เลยไหม', detail: lost.join('\n'), buttons: ['ยังไม่ปิด', 'ปิดเลย'], defaultId: 0, cancelId: 0}) === 0) event.preventDefault();
     });
     made.on('closed', () => {
       window = null;
@@ -170,17 +181,20 @@ const start = async (): Promise<void> => {
       try {
         if (new TextDecoder('utf-8', {fatal: true}).decode(data).includes('\0')) throw new Error();
       } catch {
-        throw new Refused(`${title}: แนบได้เฉพาะรูปภาพ (PNG, JPEG, GIF, WebP) และไฟล์ข้อความ`);
+        throw new Refused(`${title}: แนบได้เฉพาะรูปภาพ (PNG, JPEG, GIF, WebP) PDF และไฟล์ข้อความ`);
       }
     }
     const name = `${createHash('sha256').update(data).digest('hex').slice(0, 32)}.${type || 'txt'}`;
     fs.writeFileSync(path.join(home, 'files', name), data, {mode: 0o600});
     return {name, title: title.slice(0, 200), kind: type ? 'image' : 'text'};
   };
-  const oldSite = (): string => (store.get('imported') ? '' : findOld(root));
+  const projectAt = (folder: string): string => {
+    if (!chats.projects.find(folder)?.exists) throw new Refused('ไม่พบโฟลเดอร์ของโปรเจ็คนี้ หรือไม่ได้อยู่ในรายการแล้ว');
+    return folder;
+  };
 
   const actions: {[A in Action]: (body: Actions[A][0]) => Actions[A][1] | Promise<Actions[A][1]>} = {
-    state: (): State => ({hasKey: !!key, settings: store.settings(), projects: chats.projects.list(), chats: chats.list(), spent: store.spent(), sandbox: chats.sandbox, old: oldSite()}),
+    state: (): State => ({hasKey: !!key, settings: store.settings(), projects: chats.projects.list(), chats: chats.list(), spent: store.spent(), sandbox: chats.sandbox}),
     open: ({id}) => chats.open(id),
     send: body => {
       if (!key) throw new Refused('ใส่คีย์ OpenRouter ในหน้าตั้งค่าก่อน');
@@ -201,7 +215,12 @@ const start = async (): Promise<void> => {
       return {path: folder, name: path.basename(folder), ...look(folder), refused: chats.projects.refusal(folder), known: chats.projects.find(folder)?.name || ''};
     },
     saveProject: body => chats.projects.save(body),
-    removeProject: ({path: folder}) => (chats.removeProject(folder), null),
+    removeProject: ({path: folder}) => {
+      if (terminals.busy(folder)) throw new Refused(`เทอร์มินัลของโปรเจ็คนี้ยังรัน ${terminals.busy(folder)} อยู่`);
+      chats.removeProject(folder);
+      terminals.end(folder);
+      return null;
+    },
     settings: change => {
       const settings = store.saveSettings(change);
       nativeTheme.themeSource = settings.theme;
@@ -215,6 +234,7 @@ const start = async (): Promise<void> => {
     },
     models: ({refresh}) => catalog.list(refresh),
     attach: ({title, data}) => attach(title, Buffer.from(data)),
+    pdfText: ({data}) => pdfText(data, PATH),
     openPath: ({path: wanted, how}) => {
       if (!fs.existsSync(wanted)) throw new Refused('ไม่พบไฟล์นี้แล้ว');
       const folder = fs.statSync(wanted).isDirectory() ? wanted : path.dirname(wanted);
@@ -226,27 +246,27 @@ const start = async (): Promise<void> => {
       }
       return null;
     },
-    importOld: async () => {
-      const site = oldSite();
-      if (!site) throw new Refused('ไม่พบเว็บเดิม หรือนำเข้าไปแล้ว');
-      const old = await readOld(root, site).catch(() => {
-        throw new Refused('อ่านข้อมูลของเว็บเดิมไม่ได้ ตรวจว่า PostgreSQL ทำงานอยู่');
-      });
-      const done = bringOver({site: old, store, home});
-      if (old.key && !key) {
-        await saveKey(old.key);
-        key = old.key;
-      }
-      store.set('imported', new Date().toISOString());
-      return {...done, key: !!key};
-    },
     preview: ({html}) => {
       const id = createHash('sha256').update(html).digest('hex').slice(0, 32);
       previews.delete(id);
       previews.set(id, html);
       if (previews.size > 20) previews.delete(previews.keys().next().value!);
       return `preview://${id}/`;
-    }
+    },
+    folder: ({project, folder}) => workspace.list(projectAt(project), folder),
+    findFiles: ({project, text}) => workspace.find(projectAt(project), text),
+    readFile: ({project, file}) => workspace.read(projectAt(project), file),
+    writeFile: ({project, file, text, seen}) => workspace.write(projectAt(project), file, text, seen),
+    unsaved: ({count}) => {
+      unsaved = count;
+      return null;
+    },
+    git: ({project}) => workspace.state(projectAt(project)),
+    gitDiff: ({project, ...what}) => workspace.diff(projectAt(project), what),
+    commit: ({project, files, message}) => workspace.commit(projectAt(project), files, message),
+    terminal: ({project, cols, rows}) => (terminals.open(projectAt(project), cols, rows), null),
+    type: ({project, data}) => (terminals.type(project, data), null),
+    shown: ({project, count}) => (terminals.shown(project, count), null)
   };
   ipcMain.handle('call', async (event, action: Action, body: any) => {
     if (event.senderFrame !== window?.webContents.mainFrame || !Object.hasOwn(actions, action)) return {error: 'Not allowed'};
@@ -279,6 +299,7 @@ const start = async (): Promise<void> => {
       window.close();
     } else if (state === 'open') {
       state = 'closing';
+      terminals.close();
       void chats.close().finally(() => {
         relay.close();
         store.close();

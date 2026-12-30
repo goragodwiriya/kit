@@ -3,6 +3,7 @@ import type {Attachment, Bridge, ChatRow, FolderLook, Live, Message, Mode, Model
 import {blocksOf, draw} from './blocks.ts';
 import {$, ask, confirm, esc, icon, toast, type Icon} from './dom.ts';
 import {previewBuild, previewFile, previewKind} from './preview.ts';
+import {Tools, type Tool} from './tools.ts';
 
 const {kit} = window as unknown as {kit: Bridge};
 const {call} = kit;
@@ -36,6 +37,8 @@ let models: Model[] = [];
 let now: Chat;
 let editing: Message | null = null;
 let files: Attachment[] = [];
+/** Names of files that are being read: the question waits for them */
+let reading: string[] = [];
 /** Follow the answer while the reader is at the bottom */
 let stick = true;
 let found: Set<string> | null = null;
@@ -50,6 +53,8 @@ const projectOf = (path: string): Project | undefined => state.projects.find(p =
 const nameOf = (path: string): string => projectOf(path)?.name || path.split('/').pop()!;
 const modelName = (id: string): string => models.find(m => m.id === id)?.name.replace(/^[^:]+: /, '') || id.split('/').pop()!;
 const usd = (n: number): string => (n >= 0.01 ? '$' + n.toFixed(2) : n > 0 ? '< $0.01' : '$0');
+/** From the folder of the project, '' when the file is not in it */
+const fromProject = (file: string): string => (now.project && file.startsWith(now.project + '/') ? file.slice(now.project.length + 1) : '');
 const textOf = (m: Message): string => m.text ?? (m.parts || []).filter(p => p.type === 'text').map(p => p.text).join('\n\n');
 
 // ---- The list -----------------------------------------------------------------
@@ -173,10 +178,11 @@ const drawBox = (): void => {
   const send = $<HTMLButtonElement>('send');
   send.innerHTML = icon(working ? 'stop' : 'arrowUp');
   send.title = working ? 'หยุด (Esc)' : 'ส่ง (Enter)';
-  send.disabled = !working && !input.value.trim() && !files.length;
+  send.disabled = !working && (!!reading.length || (!input.value.trim() && !files.length));
   send.classList.toggle('is-stop', working);
   $('editing').hidden = !editing;
-  $('files').innerHTML = files.map((f, i) => `<span class="file">${f.kind === 'image' ? `<img src="files/${esc(f.name)}" alt="">` : icon('file')}${esc(f.title)}<button type="button" class="tool" data-remove="${i}" title="เอาออก">${icon('x')}</button></span>`).join('');
+  $('files').innerHTML = files.map((f, i) => `<span class="file">${f.kind === 'image' ? `<img src="files/${esc(f.name)}" alt="">` : icon('file')}${esc(f.title)}<button type="button" class="tool" data-remove="${i}" title="เอาออก">${icon('x')}</button></span>`).join('')
+    + reading.map(name => `<span class="file is-reading"><span class="dots"><i></i><i></i><i></i></span>กำลังอ่าน ${esc(name)}</span>`).join('');
   modeSelect.innerHTML = (now.project ? WORK : TALK).map(m => `<option value="${m}">${MODES[m]}</option>`).join('');
   modeSelect.value = now.mode;
   const {model} = state.settings;
@@ -191,6 +197,8 @@ const drawBox = (): void => {
   $('note').innerHTML = notes.map(esc).join('<br>');
   $('open_code').hidden = $('open_folder').hidden = !project?.exists;
   $('open_web').hidden = !project?.url;
+  $('top').querySelectorAll<HTMLElement>('[data-tool], .gap').forEach(b => (b.hidden = !project?.exists));
+  if (!project?.exists) tools.close();
   $('suggest').innerHTML = (inside ? WORK_IDEAS : IDEAS).map(text => `<button type="button">${text}</button>`).join('');
   $('projects').innerHTML = inside ? '' : '<span>ทำงานกับไฟล์จริง:</span>' + projectPaths().filter(projectOf).slice(0, 4).map(path => `<button type="button" data-path="${esc(path)}" title="${esc(path)}">${icon('folder')}${esc(nameOf(path))}</button>`).join('')
     + `<button type="button" data-path="">${icon('plus')}เพิ่มโปรเจ็ค</button>`;
@@ -200,18 +208,43 @@ const drawBox = (): void => {
 const grow = (): void => {
   input.style.height = 'auto';
   input.style.height = Math.min(input.scrollHeight, 260) + 'px';
-  $<HTMLButtonElement>('send').disabled = !now.live && !input.value.trim() && !files.length;
+  $<HTMLButtonElement>('send').disabled = !now.live && (!!reading.length || (!input.value.trim() && !files.length));
 };
 const fill = (text: string): void => {
   input.value = text;
   grow();
   input.focus();
 };
+/** Into the box, after what is already written there */
+const quote = (text: string): void => {
+  fill((input.value.trim() ? input.value.trimEnd() + '\n\n' : '') + text);
+  input.setSelectionRange(input.value.length, input.value.length);
+  input.scrollTop = input.scrollHeight;
+};
+const attachPdf = async (file: File): Promise<void> => {
+  if (file.size > 50_000_000) throw new Error(`${file.name}: PDF ใหญ่เกินไป (ไม่เกิน 50 MB)`);
+  const {readPdf} = await import('./pdf.ts');
+  const data = new Uint8Array(await file.arrayBuffer());
+  const pdf = await readPdf(data, await call('pdfText', {data})).catch((e: Error) => {
+    throw new Error(`${file.name}: ${e.message}`);
+  });
+  const text = pdf.text + (pdf.left.length ? `[ไม่ได้แนบหน้า ${pdf.left.join(', ')} เพราะยาวเกินไป]\n` : '');
+  if (text) files.push(await call('attach', {title: file.name, data: new TextEncoder().encode(text)}));
+  for (const {page, data} of pdf.pictures) files.push(await call('attach', {title: `${file.name} หน้า ${page}.jpg`, data: new Uint8Array(await data.arrayBuffer())}));
+  if (pdf.left.length) toast(`${file.name}: แนบได้ ${pdf.pages - pdf.left.length} จาก ${pdf.pages} หน้า เพราะยาวเกินไป`, 'error');
+};
 const attach = async (list: Iterable<File>): Promise<void> => {
   for (const file of list) {
-    const data = new Uint8Array(await (await smaller(file)).arrayBuffer());
-    files.push(await call('attach', {title: file.name || 'รูปที่วาง', data}));
+    const name = file.name || 'รูปที่วาง';
+    reading.push(name);
     drawBox();
+    try {
+      if (file.type === 'application/pdf' || /\.pdf$/i.test(name)) await attachPdf(file);
+      else files.push(await call('attach', {title: name, data: new Uint8Array(await (await smaller(file)).arrayBuffer())}));
+    } finally {
+      reading = reading.toSpliced(reading.indexOf(name), 1);
+      drawBox();
+    }
   }
   input.focus();
 };
@@ -229,7 +262,7 @@ const smaller = async (file: File): Promise<Blob> => {
 
 // ---- Asking -----------------------------------------------------------------------
 const send = async (text = input.value.trim(), attached = files): Promise<void> => {
-  if (now.live || (!text && !attached.length)) return;
+  if (now.live || reading.length || (!text && !attached.length)) return;
   const chat = now;
   if (attached.some(f => f.kind === 'image') && models.find(m => m.id === state.settings.model)?.images === false) {
     throw new Error('โมเดลนี้ดูรูปไม่ได้ เลือกโมเดลอื่นก่อน');
@@ -302,6 +335,13 @@ const answer = async (card: Element, what: string): Promise<void> => {
   });
 };
 kit.listen((news: News) => {
+  if (news.type === 'terminal' || news.type === 'terminalEnd') {
+    tools.hear(news);
+    return;
+  }
+  if (news.type === 'done' || (news.type === 'live' && news.parts.some(([, p]) => p.kind === 'edit' && p.state === 'ok'))) {
+    tools.refresh(state.chats.find(c => c.id === news.id)?.project);
+  }
   if (news.type === 'chat') {
     listed(news.chat);
   } else if (news.type === 'spent') {
@@ -351,6 +391,7 @@ const show = (chat: Chat): void => {
   editing = null;
   stick = true;
   closePreview();
+  if (tools.project && tools.project !== chat.project) run(tools.show(chat.project, tools.tool, false));
   if (chat.project) unfolded.add(chat.project);
   drawList();
   drawLog();
@@ -456,12 +497,6 @@ const saveKey = async (key: string): Promise<void> => {
   await call('key', {key: key.trim()});
   state.hasKey = true;
 };
-const importOld = async (): Promise<void> => {
-  const done = await call('importOld', null);
-  state = await call('state', null);
-  toast(`นำเข้า ${done.chats} แชต และ ${done.projects} โปรเจ็คแล้ว`);
-  blank();
-};
 const editSettings = async (): Promise<void> => {
   const {settings} = state;
   const saved = await ask<State['settings']>({
@@ -469,7 +504,7 @@ const editSettings = async (): Promise<void> => {
     body: `<label>คำสั่งที่ใช้กับทุกคำตอบ<textarea name="instructions" rows="4" maxlength="10000" placeholder="เช่น ใช้ PHP 8 กับ Kotchasan เขียนคอมเมนต์เป็นภาษาไทย">${esc(settings.instructions)}</textarea></label>`
       + `<label>คีย์ OpenRouter<input name="key" type="password" autocomplete="off" placeholder="${state.hasKey ? 'ใส่ไว้แล้ว วางคีย์ใหม่ถ้าต้องการเปลี่ยน' : 'sk-or-…'}"></label>`
       + `<label>สี<select name="theme">${[['system', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']].map(([v, text]) => `<option value="${v}"${v === settings.theme ? ' selected' : ''}>${text}</option>`).join('')}</select></label>`
-      + '<p><button type="button" class="btn" data-models>เลือกโมเดลที่ใช้</button>' + (state.old ? ' <button type="button" class="btn" data-import>นำเข้าแชตจากเว็บ ai เดิม</button>' : '') + '</p>'
+      + '<p><button type="button" class="btn" data-models>เลือกโมเดลที่ใช้</button></p>'
       + (state.sandbox ? '' : '<p class="warning">เครื่องนี้ใช้ sandbox ไม่ได้ (ต้องมี bubblewrap กับ socat) AI จึงต้องถามก่อนรันคำสั่งแทบทุกคำสั่ง</p>'),
     read: async form => {
       const data = new FormData(form);
@@ -481,10 +516,6 @@ const editSettings = async (): Promise<void> => {
         close(null);
         run(pickModels());
       });
-      form.querySelector('[data-import]')?.addEventListener('click', () => {
-        close(null);
-        run(importOld());
-      });
     }
   });
   if (saved) state.settings = saved;
@@ -492,8 +523,7 @@ const editSettings = async (): Promise<void> => {
 };
 const drawWelcome = (): void => {
   $('welcome').innerHTML = '<p>Kit คุยกับโมเดลผ่าน OpenRouter วางคีย์ของคุณเพื่อเริ่มใช้ คีย์เก็บไว้ในเครื่องนี้เท่านั้น <a href="https://openrouter.ai/keys" target="_blank">สร้างคีย์</a></p>'
-    + '<form><input type="password" name="key" autocomplete="off" placeholder="sk-or-…" aria-label="คีย์ OpenRouter"><button class="btn is-main">เริ่มใช้</button></form>'
-    + (state.old ? '<p>หรือ <button type="button" class="btn" id="import">นำเข้าคีย์ โปรเจ็ค และแชตจากเว็บ ai เดิม</button></p>' : '');
+    + '<form><input type="password" name="key" autocomplete="off" placeholder="sk-or-…" aria-label="คีย์ OpenRouter"><button class="btn is-main">เริ่มใช้</button></form>';
   $('welcome').querySelector('form')!.addEventListener('submit', e => {
     e.preventDefault();
     run(saveKey(String(new FormData(e.target as HTMLFormElement).get('key'))).then(() => {
@@ -501,7 +531,6 @@ const drawWelcome = (): void => {
       input.focus();
     }));
   });
-  document.getElementById('import')?.addEventListener('click', () => run(importOld()));
 };
 
 // ---- Preview -------------------------------------------------------------------------
@@ -549,6 +578,7 @@ const showPart = (part: string): void => {
 const runPreview = async (what: Shown): Promise<void> => {
   const built = previewBuild(what.target, what.blocks);
   previewed = what;
+  tools.close();
   $('preview').hidden = false;
   $('preview_name').textContent = what.target.dataset.file || 'ตัวอย่าง';
   $('preview_notes').textContent = '';
@@ -580,6 +610,34 @@ const closePreview = (): void => {
   $('preview').hidden = true;
 };
 
+// ---- Beside the chat --------------------------------------------------------------------
+const tools = new Tools({
+  call, run, quote,
+  shown: () => {
+    if (tools.project) closePreview();
+    $('top').querySelectorAll<HTMLElement>('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(!!tools.project && b.dataset.tool === tools.tool)));
+  }
+});
+const toggleTool = (tool: Tool): void => {
+  if (projectOf(now.project)?.exists) run(Promise.resolve(tools.toggle(now.project, tool)));
+};
+/** The left edge of a panel can be dragged */
+const setWide = (width: number): void => document.documentElement.style.setProperty('--panel', `${Math.round(width)}px`);
+const makeGrip = (panel: HTMLElement): void => {
+  const grip = document.createElement('i');
+  grip.className = 'grip';
+  grip.onpointerdown = down => {
+    grip.setPointerCapture(down.pointerId);
+    const {right} = panel.getBoundingClientRect();
+    grip.onpointermove = e => setWide(Math.max(320, Math.min(right - e.clientX, window.innerWidth - 420)));
+    grip.onpointerup = grip.onpointercancel = () => {
+      grip.onpointermove = null;
+      localStorage.setItem('panel', String(panel.offsetWidth));
+    };
+  };
+  panel.prepend(grip);
+};
+
 // ---- Events ---------------------------------------------------------------------------
 const copy = async (text: string): Promise<void> => {
   await navigator.clipboard.writeText(text);
@@ -597,6 +655,9 @@ const listen = (): void => {
   setSide(localStorage.getItem('side') !== 'closed');
   $('side_hide').onclick = () => setSide(false);
   $('side_show').onclick = () => setSide(true);
+  document.querySelectorAll<HTMLElement>('.panel').forEach(makeGrip);
+  if (Number(localStorage.getItem('panel'))) setWide(Number(localStorage.getItem('panel')));
+  $('top').querySelectorAll<HTMLElement>('[data-tool]').forEach(b => (b.onclick = () => toggleTool(b.dataset.tool as Tool)));
   $('new').onclick = () => blank();
   $('settings').onclick = () => run(editSettings());
   $('open_code').onclick = () => run(call('openPath', {path: now.project, how: 'code'}));
@@ -712,6 +773,11 @@ const listen = (): void => {
     else if (what === 'code') {
       e.preventDefault(); // it is in the line that opens the diff
       run(call('openPath', {path: button.dataset.path!, how: 'code'}));
+    } else if (what === 'show') {
+      e.preventDefault();
+      const file = fromProject(button.dataset.path!);
+      if (file) run(tools.edit(file, now.project));
+      else toast('ไฟล์นี้อยู่นอกโฟลเดอร์ของโปรเจ็ค เปิดใน VS Code แทน', 'error');
     } else if (what === 'undo') run(undo(m));
     else if (what === 'retry') run(retry());
     else if (what === 'resume') run(send('ทำต่อ', []));
@@ -728,14 +794,24 @@ const listen = (): void => {
   $('preview_run').onclick = () => previewed && run(runPreview(previewed));
   $('preview').querySelectorAll<HTMLElement>('[data-part]').forEach(b => (b.onclick = () => showPart(b.dataset.part!)));
   document.addEventListener('keydown', e => {
-    if (document.querySelector('dialog')) return;
+    if (e.defaultPrevented || document.querySelector('dialog')) return;
+    const place = (e.target as Element).closest('#terminal, #editor')?.id;
+    if (e.ctrlKey && e.code === 'Backquote') {
+      e.preventDefault();
+      toggleTool('terminal');
+      return;
+    }
+    if (place === 'terminal') return; // its programs have keys of their own
     if (e.key === 'Escape') {
+      if (place) return;
       if (previewed) closePreview();
       else if (editing) $('cancel_edit').click();
       else stop();
-    } else if (e.ctrlKey && !e.altKey && !e.shiftKey && ['n', 'k', 'b'].includes(e.key.toLowerCase())) {
+    } else if (e.ctrlKey && !e.altKey && !e.shiftKey && ['n', 'k', 'b', 'e', 'g'].includes(e.key.toLowerCase())) {
       e.preventDefault();
       if (e.key === 'n') blank(now.project);
+      else if (e.key === 'e') toggleTool('files');
+      else if (e.key === 'g') toggleTool('git');
       else if (e.key === 'b') setSide(document.body.classList.contains('is-side-closed'));
       else {
         setSide(true);

@@ -157,8 +157,37 @@ export interface State {
   spent: Record<string, Spent>;
   /** Whether commands can run in a sandbox here */
   sandbox: boolean;
-  /** The ai website whose chats can be brought over, '' when there is none or it was done */
-  old: string;
+}
+
+/** In a folder of a project */
+export interface Entry {
+  name: string;
+  folder: boolean;
+}
+
+export interface TextFile {
+  text: string;
+  /** Stands for what the file held; goes back with the changed text, so that nobody's changes are lost */
+  seen: string;
+}
+
+export interface Changed {
+  /** From the folder of the project */
+  path: string;
+  what: 'new' | 'changed' | 'deleted' | 'conflict';
+}
+
+export interface GitState {
+  branch: string;
+  upstream: string;
+  /** Commits that only this side has, and only the other */
+  ahead: number;
+  behind: number;
+  /** Not committed yet */
+  changed: Changed[];
+  /** How many more there are */
+  more: number;
+  log: {id: string; title: string; at: string; by: string}[];
 }
 
 /** Told to the window without being asked */
@@ -167,7 +196,9 @@ export type News =
   | {type: 'done'; id: string; message: Message | null; error: string; mode: Mode}
   | {type: 'chat'; chat: ChatRow}
   /** usd: what this answer has cost so far */
-  | {type: 'spent'; id: string; turn: string; usd: number; spent: Record<string, Spent>};
+  | {type: 'spent'; id: string; turn: string; usd: number; spent: Record<string, Spent>}
+  | {type: 'terminal'; project: string; data: string}
+  | {type: 'terminalEnd'; project: string};
 
 export interface SendBody {
   chat: string;
@@ -199,9 +230,27 @@ export interface Actions {
   key: [{key: string}, null];
   models: [{refresh?: boolean}, Model[]];
   attach: [{title: string; data: Uint8Array}, Attachment];
+  /** Text of each page, null when this computer has no program for it */
+  pdfText: [{data: Uint8Array}, string[] | null];
   openPath: [{path: string; how: 'code' | 'folder'}, null];
-  importOld: [null, {chats: number; projects: number; key: boolean}];
   preview: [{html: string}, string];
+  /** Files of a project; every path is from its folder */
+  folder: [{project: string; folder: string}, Entry[]];
+  findFiles: [{project: string; text: string}, string[]];
+  readFile: [{project: string; file: string}, TextFile];
+  /** seen: that of readFile, '' for a new file, null to write anyway. Gives the new one, null when the file was changed meanwhile */
+  writeFile: [{project: string; file: string; text: string; seen: string | null}, string | null];
+  /** How many files the person has changed and not saved: asked about before the program closes */
+  unsaved: [{count: number}, null];
+  /** null: the project does not use git */
+  git: [{project: string}, GitState | null];
+  gitDiff: [{project: string; file?: string; commit?: string}, string[]];
+  commit: [{project: string; files: string[]; message: string}, string];
+  /** Opens the terminal of a project, or changes its size */
+  terminal: [{project: string; cols: number; rows: number}, null];
+  type: [{project: string; data: string}, null];
+  /** So many characters of the terminal were shown */
+  shown: [{project: string; count: number}, null];
 }
 
 export type Action = keyof Actions;

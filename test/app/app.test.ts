@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {execFileSync} from 'node:child_process';
 import {after, before, test} from 'node:test';
 import {_electron, type ElectronApplication, type Page} from 'playwright-core';
 import {DEFAULTS, Store} from '../../src/main/store.ts';
@@ -35,10 +36,10 @@ before(async () => {
   const store = new Store(path.join(home, 'kit.db'));
   store.saveSettings({models: ['test/model', 'test/other'], model: 'test/model', theme: process.env.KIT_DARK ? 'dark' : 'light', mode: DEFAULTS.mode});
   store.saveProject({path: folder, name: 'ร้านค้า', mode: 'default', url: 'http://localhost/shop', added: new Date().toISOString()});
-  store.set('imported', 'x');
   store.close();
   app = await _electron.launch({args: [root], env: {...process.env as Record<string, string>, KIT_HOME: home, KIT_UPSTREAM: model.url}});
   page = await app.firstWindow();
+  page.setDefaultTimeout(10000);
   await page.emulateMedia({colorScheme: null}); // the colors that the program chose, not those of the test
   page.on('pageerror', e => wrong.push(String(e)));
   page.on('console', m => m.type() === 'error' && wrong.push(m.text()));
@@ -123,6 +124,138 @@ test('a project: the edit is shown and approved, and the message can be taken ba
   await page.waitForFunction(() => !document.querySelector('.msg'));
   assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /\+=/);
   assert.equal(await page.inputValue('#input'), 'แก้ผลรวมให้ถูก');
+});
+
+test('a PDF file: its text, and a picture of a page without text', async () => {
+  const print = (html: string): Promise<Buffer> => app.evaluate(async ({BrowserWindow}, page) => {
+    const window = new BrowserWindow({show: false});
+    await window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(page));
+    const data = await window.webContents.printToPDF({pageSize: 'A5'});
+    window.destroy();
+    return data.toString('base64');
+  }, html).then(data => Buffer.from(data, 'base64'));
+  const words = 'ใบเสนอราคา บริษัท น้ำทิพย์ จำกัด รวมทั้งสิ้น 1,250 บาท';
+  const pdf = await print(`<p style="font:20px 'Noto Sans Thai'">${words}</p><p style="break-before:page">Second page with enough words to read</p>`
+    + '<div style="break-before:page"><svg width="300" height="200"><rect width="300" height="200" fill="teal"/></svg></div>');
+  await page.click('#new');
+  await page.setInputFiles('#picker', [{name: 'ราคา.pdf', mimeType: 'application/pdf', buffer: pdf}]);
+  await page.waitForFunction(() => document.querySelectorAll('#files .file:not(.is-reading)').length === 2 && !document.querySelector('.is-reading'));
+  model.say = () => [{text: 'อ่านแล้ว'}];
+  await ask('ราคาเท่าไร');
+  await done();
+  const content = model.requests.at(-1).messages.flatMap((m: any) => (Array.isArray(m.content) ? m.content : []));
+  const text = content.map((c: any) => c.text || '').join('');
+  assert.ok(text.replace(/\s+/g, '').includes(words.replace(/\s+/g, '')), text);
+  assert.match(text, /<file name="ราคา\.pdf">\n--- หน้า 1 ---[\s\S]+--- หน้า 2 ---\nSecond page/);
+  assert.equal(content.filter((c: any) => c.type === 'image').length, 1);
+  await page.setInputFiles('#picker', [{name: 'bad.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.7 broken')}]);
+  await page.waitForFunction(() => /bad\.pdf: เปิด PDF นี้ไม่ได้/.test(document.querySelector('#toasts')!.textContent!));
+});
+
+test('beside a chat in a project: files, git and a terminal', async () => {
+  const git = (...args: string[]): string => execFileSync('git', ['-C', folder, ...args], {encoding: 'utf8'});
+  const file = path.join(folder, 'cart.php');
+  git('init', '-q', '-b', 'main');
+  for (const [name, value] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['core.hooksPath', '/dev/null']]) git('config', name, value);
+  git('add', '-A');
+  git('commit', '-q', '-m', 'แรก');
+  await page.click('#new');
+  assert.equal(await page.locator('#top [data-tool]:visible').count(), 0);
+  await page.click('.is-project .name');
+
+  await page.click('#top [data-tool=files]');
+  await page.fill('#file_find', 'cart');
+  await page.click('#tree [data-file="cart.php"]');
+  await page.waitForSelector('.cm-content');
+  assert.match(await page.textContent('.cm-content') || '', /\$sum = \$price/);
+  await page.click('.cm-line >> nth=1');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' // ของฉัน');
+  await page.waitForSelector('#edit_name .dot');
+  await shot('8-editor');
+  await page.keyboard.press('Control+s');
+  await page.waitForFunction(() => !document.querySelector('#edit_name .dot'));
+  assert.equal(fs.readFileSync(file, 'utf8'), '<?php\n$sum = $price; // ของฉัน\n');
+
+  // The AI changes the file that is open: shown at once, but what the person has not saved is never lost
+  const change = async (from: string, to: string): Promise<void> => {
+    const steps = [[{tool: 'Read', input: {file_path: file}}], [{tool: 'Edit', input: {file_path: file, old_string: from, new_string: to}}], [{text: 'แก้แล้ว'}]];
+    model.say = () => steps.shift() as any;
+    await page.selectOption('#mode', 'acceptEdits');
+    await ask('แก้ให้หน่อย');
+    await done();
+  };
+  await change('= $price', '+= $price');
+  await page.waitForFunction(() => document.querySelector('.cm-content')!.textContent!.includes('+= $price'));
+  await page.click('.cm-line >> nth=0');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' // เพิ่ม');
+  await change('+= $price', '+= 2 * $price');
+  await page.waitForSelector('#edit_note [data-note=load]');
+  await page.click('#edit_save');
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /เพิ่ม/);
+  assert.match(await page.textContent('.cm-content') || '', /เพิ่ม/);
+  await page.click('[data-note=load]');
+  await page.waitForFunction(() => document.querySelector('.cm-content')!.textContent!.includes('2 * $price'));
+  assert.equal(await page.isVisible('#edit_note'), false);
+  await page.keyboard.press('Control+a');
+  await page.click('.cm-line >> nth=1');
+  await page.keyboard.press('Shift+Home');
+  await page.click('#edit_quote');
+  assert.match(await page.inputValue('#input'), /^cart\.php บรรทัด 2:\n```php\n\$sum/);
+  await page.fill('#input', '');
+
+  await page.click('#tools header [data-tool=git]');
+  await page.click('.changes summary span');
+  await page.waitForSelector('.changes .is-add');
+  await page.fill('#tool_git textarea', 'แก้ผลรวม');
+  await shot('9-git');
+  await page.click('[data-git=commit]');
+  await page.waitForFunction(() => document.querySelector('.commits')!.textContent!.includes('แก้ผลรวม') && !document.querySelector('.changes details'));
+  assert.equal(git('log', '-1', '--format=%s').trim(), 'แก้ผลรวม');
+
+  await page.keyboard.press('Control+`');
+  await page.waitForSelector('.xterm-rows');
+  await page.keyboard.type('echo "ผล $((6*7)) $PWD"; echo ${KIT_HOME:-none}\r');
+  await page.waitForFunction(at => document.querySelector('.xterm-rows')!.textContent!.includes(`ผล 42 ${at}`), folder);
+  await page.waitForFunction(() => document.querySelector('.xterm-rows')!.textContent!.includes('none'));
+  await shot('10-terminal');
+  await page.click('#terminal_quote');
+  assert.match(await page.inputValue('#input'), /^ผลในเทอร์มินัล:\n```\n[\s\S]*ผล 42/);
+  await page.fill('#input', '');
+  // Closing the program asks first when something would be lost
+  await page.click('#tools header [data-tool=files]');
+  await page.click('.cm-line >> nth=1');
+  await page.keyboard.type('x');
+  await page.waitForSelector('#edit_name .dot');
+  await page.click('#tools header [data-tool=terminal]');
+  await page.click('.xterm-screen');
+  await page.keyboard.type('sleep 20\r');
+  await page.waitForTimeout(300);
+  const asked = await app.evaluate(({dialog, BrowserWindow}) => {
+    const {showMessageBoxSync} = dialog;
+    let detail = '';
+    dialog.showMessageBoxSync = (...args: any[]) => {
+      detail = args.at(-1).detail;
+      return 0;
+    };
+    BrowserWindow.getAllWindows()[0].close();
+    dialog.showMessageBoxSync = showMessageBoxSync;
+    return detail;
+  });
+  assert.match(asked, /ยังไม่ได้บันทึก 1 ไฟล์[\s\S]+sleep/);
+  await page.keyboard.press('Control+c');
+  await page.click('#tools header [data-tool=files]');
+  await page.click('#edit_back');
+  await page.click('dialog .is-danger');
+  await page.waitForSelector('#tree [data-file]');
+  await page.click('#tools header [data-tool=terminal]');
+  await page.keyboard.press('Control+`');
+  assert.equal(await page.isVisible('#tools'), false);
+  await page.keyboard.press('Control+`');
+  await page.waitForSelector('#tools', {state: 'visible'});
+  await page.click('#new');
+  assert.equal(await page.isVisible('#tools'), false);
 });
 
 test('stop, search, rename, delete, models and settings', async () => {

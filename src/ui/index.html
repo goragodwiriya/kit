@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <title>Kit</title>
+  <link rel="stylesheet" href="xterm.css">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="ui.js"></script>
 </head>
@@ -24,6 +25,10 @@
     <header id="top">
       <button type="button" class="tool" id="side_show" title="รายการแชต (Ctrl+B)" data-icon="side"></button>
       <strong id="title"></strong>
+      <button type="button" class="tool" data-tool="files" title="ไฟล์ของโปรเจ็ค (Ctrl+E)" data-icon="files"></button>
+      <button type="button" class="tool" data-tool="git" title="การแก้ไขและ commit (Ctrl+G)" data-icon="git"></button>
+      <button type="button" class="tool" data-tool="terminal" title="เทอร์มินัล (Ctrl+`)" data-icon="terminal"></button>
+      <i class="gap"></i>
       <button type="button" class="tool" id="open_code" title="เปิดโปรเจ็คใน VS Code" data-icon="code"></button>
       <button type="button" class="tool" id="open_folder" title="เปิดโฟลเดอร์" data-icon="folder"></button>
       <button type="button" class="tool" id="open_web" title="เปิดเว็บของโปรเจ็ค" data-icon="globe"></button>
@@ -39,7 +44,7 @@
         <div id="files"></div>
         <textarea id="input" rows="1" aria-label="ข้อความ"></textarea>
         <div id="bar">
-          <button type="button" class="tool" id="attach" title="แนบรูปหรือไฟล์ข้อความ (วางหรือลากมาใส่ได้)" data-icon="paperclip"></button>
+          <button type="button" class="tool" id="attach" title="แนบรูป PDF หรือไฟล์ข้อความ (วางหรือลากมาใส่ได้)" data-icon="paperclip"></button>
           <label data-icon="shield"><select id="mode" aria-label="สิทธิ์ของแชตนี้" title="สิ่งที่ AI ทำได้ในแชตนี้ ทุกอย่างที่อ่านถูกส่งไปที่ผู้ให้บริการโมเดล"></select></label>
           <span></span>
           <select id="model" aria-label="โมเดล"></select>
@@ -51,7 +56,7 @@
       <p id="small">AI ตอบผิดได้ ตรวจก่อนนำไปใช้</p>
     </div>
   </main>
-  <section id="preview" aria-label="ตัวอย่าง" hidden>
+  <section id="preview" class="panel" aria-label="ตัวอย่าง" hidden>
     <header>
       <strong id="preview_name"></strong>
       <div class="parts"><button type="button" data-part="page">ตัวอย่าง</button><button type="button" data-part="code">โค้ด</button></div>
@@ -61,6 +66,33 @@
     <div id="preview_notes" aria-live="polite"></div>
     <div id="preview_page"></div>
     <div id="preview_code" class="md" hidden></div>
+  </section>
+  <section id="tools" class="panel" aria-label="ไฟล์ Git และเทอร์มินัลของโปรเจ็ค" hidden>
+    <header>
+      <div class="parts"><button type="button" data-tool="files">ไฟล์</button><button type="button" data-tool="git">Git</button><button type="button" data-tool="terminal">เทอร์มินัล</button></div>
+      <strong id="tools_name"></strong>
+      <button type="button" class="tool" id="tools_close" title="ปิด" data-icon="x"></button>
+    </header>
+    <div id="tool_files">
+      <div class="row"><label class="search" data-icon="search"><input type="search" id="file_find" placeholder="ค้นหาไฟล์" aria-label="ค้นหาไฟล์"></label><button type="button" class="tool" id="file_new" title="ไฟล์ใหม่" data-icon="plus"></button></div>
+      <nav id="tree"></nav>
+    </div>
+    <div id="tool_edit" hidden>
+      <div class="row">
+        <button type="button" class="tool" id="edit_back" title="กลับไปรายการไฟล์" data-icon="arrowLeft"></button>
+        <span id="edit_name" class="grow"></span>
+        <button type="button" class="tool" id="edit_quote" title="ถาม AI เรื่องส่วนที่เลือก" data-icon="quote"></button>
+        <button type="button" class="tool" id="edit_code" title="เปิดใน VS Code" data-icon="code"></button>
+        <button type="button" class="btn is-main" id="edit_save" title="Ctrl+S">บันทึก</button>
+      </div>
+      <p id="edit_note" class="warning" hidden></p>
+      <div id="editor"></div>
+    </div>
+    <div id="tool_git" hidden></div>
+    <div id="tool_terminal" hidden>
+      <div id="terminal"></div>
+      <div class="row"><button type="button" class="btn" id="terminal_quote" data-icon="quote">ถาม AI เรื่องนี้</button><span class="comment">ส่วนที่เลือกไว้ หรือทั้งหน้าจอ · AI ไม่เห็นเทอร์มินัลนี้จนกว่าคุณจะส่ง</span></div>
+    </div>
   </section>
   <div id="toasts" aria-live="polite"></div>
   <input type="file" id="picker" multiple hidden>

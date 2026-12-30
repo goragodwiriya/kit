@@ -9,7 +9,7 @@ import {markdown} from './markdown.ts';
 const STATE = {run: '', ask: '', ok: icon('check'), error: icon('x'), denied: icon('ban'), stopped: icon('ban')};
 const dots = '<span class="dots"><i></i><i></i><i></i></span>';
 
-const diffHtml = (lines: string[]): string => `<pre class="diff">${lines.map(l => `<span class="${l.startsWith('@@') || l.startsWith('… (') ? 'is-at' : l[0] === '+' ? 'is-add' : l[0] === '-' ? 'is-del' : ''}">${esc(l) || ' '}</span>`).join('')}</pre>`;
+export const diffHtml = (lines: string[]): string => `<pre class="diff">${lines.map(l => `<span class="${l.startsWith('@@') || l.startsWith('… (') ? 'is-at' : l[0] === '+' ? 'is-add' : l[0] === '-' ? 'is-del' : ''}">${esc(l) || ' '}</span>`).join('')}</pre>`;
 const bodyOf = (p: Part): string => (p.command ? `<pre>${esc(p.command)}</pre>` : '')
   + (p.diff?.length ? diffHtml(p.diff) : '')
   + (p.plan ? `<div class="md">${markdown(p.plan)}</div>` : '')
@@ -41,7 +41,7 @@ export const blocksOf = (parts: Part[], live: Live | null): string[] => {
     } else if (ask?.part !== i) {
       const count = (sign: string): number => (p.diff || []).filter(l => l[0] === sign).length;
       const size = p.kind === 'edit' && p.state === 'ok' && p.diff?.length ? `<span class="size"><i>+${count('+')}</i> <u>−${count('-')}</u></span>` : '';
-      const file = p.kind === 'edit' && p.file && p.state === 'ok' ? `<button type="button" class="tool" data-do="code" data-path="${esc(p.file)}" title="เปิดใน VS Code">${icon('code')}</button>` : '';
+      const file = p.kind === 'edit' && p.file && p.state === 'ok' ? `<button type="button" class="tool" data-do="show" data-path="${esc(p.file)}" title="เปิดในแผงข้างแชต">${icon('file')}</button><button type="button" class="tool" data-do="code" data-path="${esc(p.file)}" title="เปิดใน VS Code">${icon('code')}</button>` : '';
       const inner = p.inner && live && p.state === 'run' ? ` <span>${esc(p.inner.last)}</span>` : '';
       const body = bodyOf(p);
       const head = `<span class="state is-${p.state}">${STATE[p.state!]}</span><span class="what">${titleOf(p)}${inner}</span>${size}${file}`;
