@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import electron from 'electron'; // the path of the program; downloads it when it is not there yet
 
 const root = path.join(import.meta.dirname, '..');
 const file = path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'), 'applications/kit.desktop');
@@ -10,7 +11,7 @@ fs.writeFileSync(file, `[Desktop Entry]
 Type=Application
 Name=Kit
 Comment=แชตกับ AI และให้ AI ทำงานกับโค้ดในเครื่อง
-Exec="${path.join(root, 'node_modules/electron/dist/electron')}" "${root}"
+Exec="${electron}" "${root}"
 Icon=${path.join(root, 'assets/icon.png')}
 StartupWMClass=kit
 Categories=Development;

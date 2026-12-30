@@ -8,7 +8,7 @@
 
 ```bash
 npm install
-npm start            # สร้างแล้วเปิดแอป
+npm start            # สร้างแล้วเปิดแอป (ครั้งแรกดาวน์โหลด Electron ให้เอง)
 npm run desktop      # เพิ่ม Kit ในเมนูโปรแกรมของเครื่อง
 ```
 
