@@ -1,6 +1,6 @@
 /** The window: the list of chats, the chat that is open, and the box to write in */
 import type {Attachment, Bridge, ChatRow, FolderLook, Live, Message, Mode, Model, News, Project, Provider, Reply, Settings, State} from '../shared/types.ts';
-import {blocksOf, draw} from './blocks.ts';
+import {attachedHtml, blocksOf, draw} from './blocks.ts';
 import {$, ask, confirm, esc, icon, toast, usd, type Icon} from './dom.ts';
 import {markdown} from './markdown.ts';
 import {Picker, partsOf} from './models.ts';
@@ -28,6 +28,10 @@ const COMPACT = '/compact';
 const REVIEW = 'ให้ reviewer ตรวจงานที่ทำในแชตนี้ด้วยสายตาใหม่ แล้วแก้ข้อที่เป็นปัญหาจริง';
 /** Percent of its memory from which a chat shows how full it is */
 const SHOW_FULL = 50;
+/** Part of the monthly limit from which its color warns */
+const NEAR = 0.8;
+/** Without a new copy of the data for so long, it is told */
+const LATE_MS = 3 * 86400_000;
 const PREVIEW_SANDBOX = 'allow-scripts allow-forms allow-modals'; // never allow-same-origin; without allow-forms no submit event fires
 
 interface Chat {
@@ -113,9 +117,20 @@ const drawList = (): void => {
   $('list').innerHTML = html;
   const row = state.chats.find(c => c.id === now.id);
   $('title').textContent = (now.project ? nameOf(now.project) + ' · ' : '') + (row ? row.title : 'แชตใหม่');
+  drawFoot();
+};
+const drawFoot = (): void => {
   const all = Object.values(state.spent);
-  $('month').textContent = `เดือนนี้ ${usd(all.reduce((sum, s) => sum + s.month, 0))}`;
-  $('month').title = `ค่าใช้จ่าย AI ทั้งหมด ${usd(all.reduce((sum, s) => sum + s.total, 0))}`;
+  const month = all.reduce((sum, s) => sum + s.month, 0);
+  const {limit} = state.settings;
+  $('month').textContent = `เดือนนี้ ${usd(month)}${limit ? ` จาก $${limit}` : ''}`;
+  $('month').title = `ค่าใช้จ่าย AI ทั้งหมด ${usd(all.reduce((sum, s) => sum + s.total, 0))} · กดเพื่อดูรายละเอียดและตั้งวงเงิน`;
+  $('month').className = !limit || month < limit * NEAR ? '' : month < limit ? 'is-near' : 'is-over';
+  const {folder, last, error} = state.backup;
+  const late = !!folder && !!error && (!last || +new Date() - +new Date(last) > LATE_MS);
+  $('late').hidden = !late;
+  $('late').textContent = last ? `ยังไม่ได้สำรองข้อมูลตั้งแต่ ${new Date(last).toLocaleDateString('th-TH', {day: 'numeric', month: 'short'})}` : 'สำรองข้อมูลไม่สำเร็จ';
+  $('late').title = error;
 };
 const listed = (chat: ChatRow): void => {
   state.chats = [chat, ...state.chats.filter(c => c.id !== chat.id)].sort((a, b) => b.updated.localeCompare(a.updated));
@@ -127,8 +142,7 @@ const nodes = new WeakMap<Element, Message>();
 const messageHtml = (m: Message, isLast: boolean): string => {
   const tool = (what: string, name: Icon, title: string): string => `<button type="button" class="tool" data-do="${what}" title="${title}">${icon(name)}</button>`;
   if (m.role === 'user') {
-    const attached = (m.files || []).map(f => (f.kind === 'image' ? `<img src="files/${esc(f.name)}" alt="${esc(f.title)}" title="${esc(f.title)}" data-do="picture" data-name="${esc(f.name)}">` : `<span class="file">${icon('file')}${esc(f.title)}</span>`)).join('');
-    return (attached ? `<div class="attached">${attached}</div>` : '') + (m.text ? `<div class="bubble">${esc(m.text === COMPACT ? 'ย่อแชตนี้' : m.text)}</div>` : '')
+    return attachedHtml(m.files) + (m.text ? `<div class="bubble">${esc(m.text === COMPACT ? 'ย่อแชตนี้' : m.text)}</div>` : '')
       + `<div class="acts">${tool('copy', 'copy', 'คัดลอก')}${now.project ? tool('undo', 'undo', 'ย้อนกลับไปก่อนข้อความนี้') : tool('edit', 'pencil', 'แก้ไขแล้วถามใหม่')}</div>`;
   }
   return `<div class="work"></div><div class="acts${isLast ? ' is-last' : ''}">${tool('copy', 'copy', 'คัดลอก')}${tool('save', 'download', 'บันทึกเป็น PDF Word หรือ Markdown')}${isLast && !now.project ? tool('retry', 'refresh', 'ตอบใหม่') : ''}`
@@ -189,14 +203,19 @@ const folderNotes = (folder: FolderLook, isNew: boolean): string[] => [
   isNew && folder.exists && !folder.git ? 'โฟลเดอร์นี้ไม่ได้ใช้ git สิ่งที่คำสั่งแก้หรือลบจะเรียกคืนไม่ได้' : '',
   isNew && folder.settings ? 'โฟลเดอร์นี้มีค่าตั้งของ Claude Code เอง (.claude/settings.json) ซึ่งอนุญาตให้รันคำสั่งโดยไม่ถามได้ ใช้เฉพาะเมื่อไว้ใจที่มา' : ''
 ].filter(Boolean);
+/** While the AI works, what is written goes to it too */
+const drawSend = (): void => {
+  const send = $<HTMLButtonElement>('send');
+  const empty = !input.value.trim() && !files.length;
+  $('stop').hidden = !now.live;
+  send.hidden = !!now.live && empty;
+  send.disabled = empty || !!reading.length;
+  send.title = now.live ? 'ส่งให้ AI อ่านระหว่างทำงาน (Enter)' : 'ส่ง (Enter)';
+};
 const drawBox = (): void => {
   const project = projectOf(now.project);
   const working = !!now.live;
-  const send = $<HTMLButtonElement>('send');
-  send.innerHTML = icon(working ? 'stop' : 'arrowUp');
-  send.title = working ? 'หยุด (Esc)' : 'ส่ง (Enter)';
-  send.disabled = !working && (!!reading.length || (!input.value.trim() && !files.length));
-  send.classList.toggle('is-stop', working);
+  drawSend();
   $('editing').hidden = !editing;
   $('files').innerHTML = files.map((f, i) => `<span class="file">${f.kind === 'image' ? `<img src="files/${esc(f.name)}" alt="">` : icon('file')}${esc(f.title)}<button type="button" class="tool" data-remove="${i}" title="เอาออก">${icon('x')}</button></span>`).join('')
     + reading.map(name => `<span class="file is-reading"><span class="dots"><i></i><i></i><i></i></span>กำลังอ่าน ${esc(name)}</span>`).join('');
@@ -210,7 +229,7 @@ const drawBox = (): void => {
   $('full').textContent = `ความจำแชต ${full}%`;
   $('full').title = 'เมื่อเต็ม ส่วนต้นของแชตจะถูกย่อเป็นสรุปเอง กดเพื่อย่อตอนนี้ คำตอบต่อไปจะถูกลงและเร็วขึ้น แต่ AI จะจำรายละเอียดได้น้อยลง';
   $('hello').textContent = inside ? `จะทำอะไรใน ${nameOf(now.project)} ดี` : 'วันนี้ให้ช่วยเรื่องอะไรดี';
-  input.placeholder = inside ? 'บอกสิ่งที่อยากให้ทำ' : 'ถามอะไรก็ได้';
+  input.placeholder = working ? 'พิมพ์บอกเพิ่มระหว่างที่ AI ทำงานได้' : inside ? 'บอกสิ่งที่อยากให้ทำ' : 'ถามอะไรก็ได้';
   const notes = !inside ? [] : !project ? ['โฟลเดอร์นี้ไม่ได้อยู่ในรายการโปรเจ็คแล้ว เพิ่มกลับเข้ามาก่อนจึงจะทำต่อได้'] : !project.exists ? ['ไม่พบโฟลเดอร์ของโปรเจ็คนี้แล้ว'] : folderNotes(project, !now.messages.length);
   $('note').hidden = !notes.length;
   $('note').innerHTML = notes.map(esc).join('<br>');
@@ -228,7 +247,7 @@ const drawBox = (): void => {
 const grow = (): void => {
   input.style.height = 'auto';
   input.style.height = Math.min(input.scrollHeight, 260) + 'px';
-  $<HTMLButtonElement>('send').disabled = !now.live && (!!reading.length || (!input.value.trim() && !files.length));
+  drawSend();
 };
 const fill = (text: string): void => {
   input.value = text;
@@ -290,11 +309,32 @@ const smaller = async (file: File): Promise<Blob> => {
 };
 
 // ---- Asking -----------------------------------------------------------------------
+/** Its answer was just ending when more was written: that becomes the next question */
+let later: Chat | null = null;
+/** What was sent leaves the box */
+const sent = (text: string, attached: Attachment[]): void => {
+  if (text === input.value.trim()) input.value = '';
+  files = files === attached ? [] : files;
+  grow();
+  stick = true;
+};
 const send = async (text = input.value.trim(), attached = files): Promise<void> => {
-  if (now.live || reading.length || (!text && !attached.length)) return;
+  if (reading.length || (!text && !attached.length)) return;
   const chat = now;
   if (attached.some(f => f.kind === 'image') && !seesPictures()) {
     throw new Error('โมเดลนี้ดูรูปไม่ได้ เลือกโมเดลอื่น หรือเอารูปออกก่อน');
+  }
+  if (chat.live) {
+    if (await call('say', {id: chat.id, text, files: attached})) {
+      if (chat !== now) return;
+      sent(text, attached);
+      drawBox();
+      return;
+    }
+    if (chat.live) {
+      later = chat;
+      return;
+    }
   }
   if (editing) {
     await call('rewind', {id: chat.id, turn: editing.turn, dry: false});
@@ -311,10 +351,7 @@ const send = async (text = input.value.trim(), attached = files): Promise<void> 
   chat.error = '';
   listed(row);
   if (chat !== now) return;
-  if (text === input.value.trim()) input.value = '';
-  files = files === attached ? [] : files;
-  grow();
-  stick = true;
+  sent(text, attached);
   drawLog();
 };
 const retry = async (): Promise<void> => {
@@ -371,7 +408,10 @@ kit.listen((news: News) => {
   if (news.type === 'done' || (news.type === 'live' && news.parts.some(([, p]) => p.kind === 'edit' && p.state === 'ok'))) {
     tools.refresh(state.chats.find(c => c.id === news.id)?.project);
   }
-  if (news.type === 'chat') {
+  if (news.type === 'backup') {
+    state.backup = news.backup;
+    drawFoot();
+  } else if (news.type === 'chat') {
     listed(news.chat);
   } else if (news.type === 'spent') {
     state.spent = news.spent;
@@ -411,6 +451,8 @@ kit.listen((news: News) => {
       }
     }
     drawLog();
+    if (later === now) run(send());
+    later = null;
   }
 });
 
@@ -497,6 +539,7 @@ kit.onFolder(() => run(openFolder()));
 const saveSettings = async (change: Partial<Settings>): Promise<void> => {
   state.settings = await call('settings', change);
   drawBox();
+  drawFoot();
 };
 const loadModels = async (refresh = false): Promise<void> => {
   models = await call('models', {refresh});
@@ -575,9 +618,10 @@ const printable = (text: string): string => {
 };
 const saveFile = async (name: string, list: Message[]): Promise<void> => {
   const whole = list.length > 1;
-  const html = list.map(m => (m.role === 'assistant' ? printable(textOf(m)) : `<div class="asked">${esc(m.text)}</div>`
+  const told = (m: Message): string => (!whole ? textOf(m) : (m.parts || []).filter(p => p.type === 'text' || p.type === 'said').map(p => (p.type === 'said' ? `> **บอกเพิ่ม:** ${p.text!.replace(/\n/g, '\n> ')}` : p.text)).join('\n\n'));
+  const html = list.map(m => (m.role === 'assistant' ? printable(told(m)) : `<div class="asked">${esc(m.text)}</div>`
     + (m.files || []).map(f => (f.kind === 'image' ? `<p><img src="files/${esc(f.name)}" alt="${esc(f.title)}"></p>` : `<p class="file">ไฟล์แนบ: ${esc(f.title)}</p>`)).join(''))).join('\n');
-  const text = list.map(m => (m.role === 'assistant' ? textOf(m) : `**คำถาม**\n\n${m.text || ''}${(m.files || []).map(f => `\n\nไฟล์แนบ: ${f.title}`).join('')}`)).join('\n\n---\n\n');
+  const text = list.map(m => (m.role === 'assistant' ? told(m) : `**คำถาม**\n\n${m.text || ''}${(m.files || []).map(f => `\n\nไฟล์แนบ: ${f.title}`).join('')}`)).join('\n\n---\n\n');
   const file = await call('save', {name, markdown: (whole ? `# ${name}\n\n` : '') + text + '\n', html: (whole ? `<h1>${esc(name)}</h1>` : '') + html});
   if (file) toast(`บันทึกแล้วที่ ${file}`);
 };
@@ -709,6 +753,8 @@ const listen = (): void => {
   $('top').querySelectorAll<HTMLElement>('[data-tool]').forEach(b => (b.onclick = () => toggleTool(b.dataset.tool as Tool)));
   $('new').onclick = () => blank();
   $('settings').onclick = () => settings();
+  $('month').onclick = () => settings('costs');
+  $('late').onclick = () => settings('backup');
   $('save_chat').onclick = () => run(saveFile(state.chats.find(c => c.id === now.id)?.title || 'แชต', now.messages));
   $('open_code').onclick = () => run(call('openPath', {path: now.project, how: 'code'}));
   $('open_folder').onclick = () => run(call('openPath', {path: now.project, how: 'folder'}));
@@ -726,7 +772,8 @@ const listen = (): void => {
     run(attach([...e.clipboardData.files]));
   });
   $('full').onclick = () => run(send(COMPACT, []));
-  $('send').onclick = () => (now.live ? stop() : run(send()));
+  $('send').onclick = () => run(send());
+  $('stop').onclick = stop;
   $('attach').onclick = () => $('picker').click();
   $<HTMLInputElement>('picker').onchange = e => {
     const picker = e.target as HTMLInputElement;
@@ -826,7 +873,10 @@ const listen = (): void => {
       if (file) run(tools.edit(file, now.project));
       else toast('ไฟล์นี้อยู่นอกโฟลเดอร์ของโปรเจ็ค เปิดใน VS Code แทน', 'error');
     } else if (what === 'undo') run(undo(m));
-    else if (what === 'picture') run(showPicture(button.dataset.name!, button.title, button.dataset.path));
+    else if (what === 'again') {
+      const {text = '', files: attached = []} = m.parts![Number(button.dataset.part)];
+      run(send(text, attached));
+    } else if (what === 'picture') run(showPicture(button.dataset.name!, button.title, button.dataset.path));
     else if (what === 'review') run(send(REVIEW, []));
     else if (what === 'retry') run(retry());
     else if (what === 'resume') run(send('ทำต่อ', []));

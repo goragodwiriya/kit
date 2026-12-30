@@ -16,8 +16,9 @@
     <button type="button" class="btn" id="new" title="Ctrl+N" data-icon="plus">แชตใหม่</button>
     <label class="search" data-icon="search"><input type="search" id="search" placeholder="ค้นหาในแชต" aria-label="ค้นหาในแชต" title="Ctrl+K"></label>
     <nav id="list"></nav>
+    <button type="button" id="late" hidden></button>
     <footer>
-      <span id="month"></span>
+      <button type="button" id="month"></button>
       <button type="button" class="tool" id="settings" title="ตั้งค่า (Ctrl+,)" data-icon="settings"></button>
     </footer>
   </aside>
@@ -50,7 +51,8 @@
           <span></span>
           <button type="button" id="full" hidden></button>
           <button type="button" id="model" title="เลือกโมเดล (Ctrl+M)" aria-haspopup="dialog"></button>
-          <button type="button" id="send" disabled></button>
+          <button type="button" id="stop" title="หยุด (Esc)" data-icon="stop" hidden></button>
+          <button type="button" id="send" data-icon="arrowUp" disabled></button>
         </div>
       </div>
       <div id="projects" class="suggest"></div>

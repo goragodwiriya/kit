@@ -1,4 +1,5 @@
 /** Everything that is kept: chats, their messages, what they cost, projects and settings (kit.db) */
+import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import type {ChatRow, Costs, Message, Mode, Settings, Spent} from '../shared/types.ts';
 
@@ -36,9 +37,14 @@ export const DEFAULTS: Settings = {
   drawer: '',
   reviewer: '',
   hosts: [],
+  limit: 0,
+  backup: '',
   mcpOff: [],
   mcpTrust: []
 };
+
+/** Rows of the settings with something in them that nobody else may have */
+const SECRET = "name = 'key' OR name LIKE 'secret:%'";
 
 /** One line that names a chat */
 export const titleOf = (text: string): string => {
@@ -76,6 +82,40 @@ export class Store {
 
   close(): void {
     this.db.close();
+  }
+
+  // ---- Copies ---------------------------------------------------------------
+  /** Whether a file is a store, and whole */
+  static isOne(file: string): boolean {
+    try {
+      const db = new DatabaseSync(file, {readOnly: true});
+      try {
+        db.prepare('SELECT id, project, title, memory FROM chats LIMIT 1').all();
+        return Object.values(db.prepare('PRAGMA quick_check').get()!)[0] === 'ok';
+      } finally {
+        db.close();
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  /** Everything but the keys, as it is now */
+  copyTo(file: string): void {
+    fs.rmSync(file, {force: true});
+    this.db.prepare('VACUUM INTO ?').run(file);
+    const copy = new DatabaseSync(file);
+    try {
+      copy.exec(`PRAGMA journal_mode = DELETE; PRAGMA secure_delete = ON; DELETE FROM settings WHERE ${SECRET}; VACUUM`);
+    } finally {
+      copy.close();
+    }
+  }
+
+  /** The keys from another store, which nobody has open */
+  takeKeys(file: string): void {
+    this.db.prepare('ATTACH ? AS other').run(file);
+    this.db.exec(`INSERT OR REPLACE INTO settings SELECT * FROM other.settings WHERE ${SECRET}; DETACH other`);
   }
 
   all(work: () => void): void {
@@ -177,6 +217,18 @@ export class Store {
     const month = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
     return Object.fromEntries((this.db.prepare('SELECT project, SUM(usd) AS total, SUM(CASE WHEN at >= ? THEN usd ELSE 0 END) AS month FROM costs GROUP BY project').all(month) as
       {project: string; total: number; month: number}[]).map(r => [r.project, {month: r.month, total: r.total}]));
+  }
+
+  /** All of this month */
+  month(now = new Date()): number {
+    return (this.db.prepare('SELECT COALESCE(SUM(usd), 0) AS usd FROM costs WHERE at >= ?').get(new Date(now.getFullYear(), now.getMonth(), 1).toISOString()) as {usd: number}).usd;
+  }
+
+  /** Why nothing more may be spent now, for the person; '' when it may */
+  get spentUp(): string {
+    const {limit} = this.settings();
+    const month = limit ? this.month() : 0;
+    return limit && month >= limit ? `เดือนนี้ใช้ไป $${month.toFixed(2)} ครบวงเงิน $${limit} ที่ตั้งไว้แล้ว เพิ่มวงเงินได้ที่ ตั้งค่า → ค่าใช้จ่าย หรือใช้โมเดลที่รันในเครื่องนี้` : '';
   }
 
   // ---- Projects -------------------------------------------------------------

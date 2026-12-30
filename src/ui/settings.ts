@@ -1,8 +1,8 @@
 /** The settings: everything is kept as soon as it is changed */
-import type {About, Actions, Bridge, Model, Provider, Server, ServerState, Settings, State} from '../shared/types.ts';
+import type {About, Actions, Backup, Bridge, Model, Provider, Server, ServerState, Settings, State} from '../shared/types.ts';
 import {confirm, esc, icon, toast, usd, type Icon} from './dom.ts';
 
-export type Section = 'general' | 'providers' | 'mcp' | 'tools' | 'costs' | 'about';
+export type Section = 'general' | 'providers' | 'mcp' | 'tools' | 'costs' | 'backup' | 'about';
 export interface SettingsOptions {
   call: Bridge['call'];
   run: (work: Promise<unknown>) => void;
@@ -14,7 +14,7 @@ export interface SettingsOptions {
   projectName: (path: string) => string;
 }
 
-const SECTIONS: [Section, string, Icon][] = [['general', 'ทั่วไป', 'settings'], ['providers', 'ผู้ให้บริการโมเดล', 'key'], ['mcp', 'MCP', 'plug'], ['tools', 'เครื่องมือของ AI', 'wrench'], ['costs', 'ค่าใช้จ่าย', 'wallet'], ['about', 'เกี่ยวกับ Kit', 'info']];
+const SECTIONS: [Section, string, Icon][] = [['general', 'ทั่วไป', 'settings'], ['providers', 'ผู้ให้บริการโมเดล', 'key'], ['mcp', 'MCP', 'plug'], ['tools', 'เครื่องมือของ AI', 'wrench'], ['costs', 'ค่าใช้จ่าย', 'wallet'], ['backup', 'ข้อมูลสำรอง', 'backup'], ['about', 'เกี่ยวกับ Kit', 'info']];
 const SHORTCUTS = [['Ctrl+N', 'แชตใหม่'], ['Ctrl+K', 'ค้นหาในแชต'], ['Ctrl+B', 'ซ่อนหรือแสดงรายการแชต'], ['Ctrl+M', 'เลือกโมเดล'], ['Ctrl+,', 'ตั้งค่า'], ['Ctrl+E', 'ไฟล์ของโปรเจ็ค'], ['Ctrl+G', 'การแก้ไขและ commit'], ['Ctrl+`', 'เทอร์มินัล'], ['Esc', 'หยุดคำตอบ']];
 const SERVER_STATE: Record<ServerState['state'], string> = {connected: 'เชื่อมแล้ว', failed: 'เชื่อมไม่ได้', 'needs-auth': 'ต้องเข้าสู่ระบบ', pending: 'ยังไม่ตอบ', disabled: 'ปิดอยู่'};
 
@@ -275,9 +275,32 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
     const all: Actions['costs'][1] = await call('costs', null);
     if (!still('costs')) return;
     const table = (title: string, rows: {name: string; usd: number}[], name: (id: string) => string): string => `<h3>${title}</h3><table>${rows.map(r => `<tr><td>${esc(name(r.name))}</td><td>${usd(r.usd)}</td></tr>`).join('')}</table>`;
-    fresh(!all.months.length ? '<p>ยังไม่มีค่าใช้จ่าย</p>' : table('ตามเดือน', all.months, m => new Date(m + '-01T00:00').toLocaleDateString('th-TH', {month: 'long', year: 'numeric'}))
+    const {limit} = o.state().settings;
+    const at = fresh(`<label>วงเงินต่อเดือน (ดอลลาร์)<input name="limit" type="number" min="0" step="any" value="${limit || ''}" placeholder="ไม่จำกัด"></label>`
+      + '<p class="comment">เมื่อใช้ครบ Kit หยุดส่งคำขอที่มีค่าใช้จ่าย ทั้งแชต ค้นเว็บ และสร้างรูป จนกว่าจะขึ้นเดือนใหม่หรือเพิ่มวงเงิน คำขอที่ส่งไปแล้วเรียกคืนไม่ได้ จึงอาจเกินได้เล็กน้อย โมเดลในเครื่องและโมเดลฟรีใช้ต่อได้</p>'
+      + (!all.months.length ? '<p>ยังไม่มีค่าใช้จ่าย</p>' : table('ตามเดือน', all.months, m => new Date(m + '-01T00:00').toLocaleDateString('th-TH', {month: 'long', year: 'numeric'}))
       + table('ตามโปรเจ็ค', all.projects, p => (p ? o.projectName(p) : 'แชตทั่วไป')) + table('ตามโมเดล', all.models, m => (m ? o.modelName(m) : 'ไม่ทราบ (แชตที่ลบไปแล้ว)'))
-      + '<p class="comment">รวมคำตอบที่กดหยุดหรือย้อนกลับ และแชตที่ลบไปแล้ว OpenRouter บอกยอดจริงของทุกครั้ง เจ้าอื่นคิดจากจำนวนโทเค็นกับราคาที่รู้ จึงเป็นค่าประมาณ โมเดลที่ไม่ทราบราคาไม่ได้นับ</p>');
+      + '<p class="comment">รวมคำตอบที่กดหยุดหรือย้อนกลับ และแชตที่ลบไปแล้ว OpenRouter บอกยอดจริงของทุกครั้ง เจ้าอื่นคิดจากจำนวนโทเค็นกับราคาที่รู้ จึงเป็นค่าประมาณ โมเดลที่ไม่ทราบราคาไม่ได้นับ</p>'));
+    at.addEventListener('change', e => run(o.save({limit: Number((e.target as HTMLInputElement).value) || 0})));
+  };
+  const backup = async (): Promise<void> => {
+    const b: Backup = await call('backup', null);
+    if (!still('backup')) return;
+    o.state().backup = b;
+    const day = (d: string): string => new Date(d).toLocaleDateString('th-TH', {day: 'numeric', month: 'long', year: 'numeric'});
+    const at = fresh('<p class="comment">สำเนาแชต ค่าใช้จ่าย ค่าตั้ง และรูปทั้งหมด วันละครั้งเมื่อเปิด Kit อยู่ เก็บย้อนหลัง 14 วัน เลือกโฟลเดอร์ที่อยู่คนละดิสก์หรือซิงก์ขึ้นคลาวด์ จึงจะช่วยเมื่อดิสก์เสีย</p>'
+      + (b.folder ? `<p class="path">${esc(b.folder)}</p>${b.error ? `<p class="warning">${esc(b.error)}</p>` : ''}<p>${b.last ? `ล่าสุด ${day(b.last)} · มี ${b.count} วัน` : 'ยังไม่มีสำเนา'}</p>` : '<p>ยังไม่ได้เปิดใช้</p>')
+      + `<div class="row"><button type="button" class="btn${b.folder ? '' : ' is-main'}" data-do="choose">${b.folder ? 'เปลี่ยนโฟลเดอร์' : 'เลือกโฟลเดอร์'}</button>`
+      + (b.folder ? '<button type="button" class="btn" data-do="now">สำรองตอนนี้</button><button type="button" class="btn" data-do="off">เลิกสำรอง</button>' : '') + '<button type="button" class="btn" data-do="restore">กู้คืนจากสำเนา…</button></div>'
+      + '<p class="comment">ในสำเนาไม่มีคีย์ API ค่าตั้งของ MCP และการเข้าสู่ระบบ เพราะโฟลเดอร์แบบนี้มักเปิดอ่านได้หลายคน แต่ข้อความในแชตอ่านได้ตามปกติ</p>');
+    at.addEventListener('click', e => {
+      const what = (e.target as Element).closest<HTMLElement>('[data-do]')?.dataset.do;
+      const again = (): Promise<void> | false => still('backup') && backup();
+      if (what === 'choose') run(call('chooseBackup', {}).then(done => done && toast('สำรองข้อมูลแล้ว')).finally(again));
+      else if (what === 'now') run(call('makeBackup', null).then(() => toast('สำรองข้อมูลแล้ว')).finally(again));
+      else if (what === 'off') run(call('chooseBackup', {off: true}).finally(again));
+      else if (what === 'restore') run(confirm('กู้คืนจากสำเนา', 'แชตและค่าตั้งที่มีตอนนี้จะถูกแทนที่ด้วยของในสำเนา แล้ว Kit จะเปิดใหม่ คีย์ API ยังอยู่ ของเดิมเก็บไว้ที่ kit-before-restore.db ในโฟลเดอร์ข้อมูลของ Kit', 'เลือกสำเนา').then(yes => yes && call('restoreBackup', null)));
+    });
   };
   const about = async (): Promise<void> => {
     const a: About = await call('about', null);
@@ -294,7 +317,7 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
     });
     at.querySelector<HTMLElement>('[data-open]')!.onclick = () => run(call('openPath', {path: a.home, how: 'folder'}));
   };
-  const draw: Record<Section, () => void | Promise<void>> = {general, providers: () => providers(), mcp: () => mcp().then(checkAll), tools, costs, about};
+  const draw: Record<Section, () => void | Promise<void>> = {general, providers: () => providers(), mcp: () => mcp().then(checkAll), tools, costs, backup, about};
 
   box.addEventListener('click', e => {
     const target = e.target as Element;

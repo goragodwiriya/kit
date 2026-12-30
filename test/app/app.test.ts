@@ -228,7 +228,7 @@ test('stop, search, rename, delete and settings', async () => {
   model.say = () => [{text: 'ยาว '.repeat(3000)}];
   await ask('เล่าเรื่องยาว');
   await page.waitForFunction(() => document.querySelector('#live .md')?.textContent!.includes('ยาว ยาว'));
-  await page.click('#send');
+  await page.click('#stop');
   await page.waitForSelector('[data-do=resume]');
   await page.fill('#search', 'ปากกา');
   await page.waitForFunction(() => document.querySelectorAll('.item').length === 1);

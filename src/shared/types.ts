@@ -6,10 +6,11 @@ export type Mode = 'default' | 'acceptEdits' | 'plan' | 'chat' | 'read';
 export type PartKind = 'look' | 'edit' | 'run' | 'other' | 'site' | 'question' | 'plan';
 export type PartState = 'run' | 'ask' | 'ok' | 'error' | 'denied' | 'stopped';
 
-/** One text, tool call or note of an answer */
+/** One text, tool call or note of an answer, or what the person said meanwhile. Of that, state is `run` until the model has read it, `stopped` when it never did */
 export interface Part {
-  type: 'text' | 'tool' | 'note';
+  type: 'text' | 'tool' | 'note' | 'said';
   text?: string;
+  files?: Attachment[];
   id?: string;
   tool?: string;
   kind?: PartKind;
@@ -216,6 +217,15 @@ export interface About {
   keyring: boolean;
 }
 
+export interface Backup {
+  folder: string;
+  /** Day of the latest copy as 2026-12-30, or '' */
+  last: string;
+  count: number;
+  /** Why the latest try did not work */
+  error: string;
+}
+
 export type Theme = 'system' | 'light' | 'dark';
 
 export interface Settings {
@@ -237,6 +247,10 @@ export interface Settings {
   reviewer: string;
   /** More websites that commands in the sandbox may reach */
   hosts: string[];
+  /** USD in a month: when that much is spent, nothing more is sent to models that cost money. 0: no limit */
+  limit: number;
+  /** Folder that gets a copy of everything every day, '' for none */
+  backup: string;
   /** Names of MCP servers that are switched off, and of those that need no approval */
   mcpOff: string[];
   mcpTrust: string[];
@@ -252,6 +266,7 @@ export interface State {
   spent: Record<string, Spent>;
   /** Whether commands can run in a sandbox here */
   sandbox: boolean;
+  backup: Backup;
 }
 
 /** In a folder of a project */
@@ -292,6 +307,7 @@ export type News =
   | {type: 'chat'; chat: ChatRow}
   /** usd: what this answer has cost so far */
   | {type: 'spent'; id: string; turn: string; usd: number; spent: Record<string, Spent>}
+  | {type: 'backup'; backup: Backup}
   | {type: 'terminal'; project: string; data: string}
   | {type: 'terminalEnd'; project: string};
 
@@ -310,6 +326,8 @@ export interface Actions {
   state: [null, State];
   open: [{id: string}, OpenChat];
   send: [SendBody, ChatRow];
+  /** Tells the AI something while it works. false: it has just finished, so this has to be a question of its own */
+  say: [{id: string; text: string; files: Attachment[]}, boolean];
   /** Ask the last question again */
   retry: [{id: string; model: string; mode: Mode}, ChatRow];
   answer: [Reply & {id: string}, null];
@@ -346,6 +364,12 @@ export interface Actions {
   checkServers: [null, ServerState[]];
   costs: [null, Costs];
   about: [null, About];
+  backup: [null, Backup];
+  /** Asks for a folder and makes the first copy; null when the person changed their mind. off: no more copies */
+  chooseBackup: [{off?: boolean}, Backup | null];
+  makeBackup: [null, Backup];
+  /** Asks for a copy and starts Kit again with it; null when the person changed their mind */
+  restoreBackup: [null, null];
   /** Downloads the browser for tests now */
   getBrowser: [null, null];
   /** Models that make pictures */

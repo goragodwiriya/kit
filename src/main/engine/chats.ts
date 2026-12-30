@@ -303,6 +303,33 @@ export class Chats {
   }
 }
 
+/** What Claude Code is told in one turn, in the order in which it comes */
+class Inbox {
+  private readonly waiting: SDKUserMessage[] = [];
+  private closed = false;
+  private wake = (): void => {};
+
+  put(message: SDKUserMessage): void {
+    this.waiting.push(message);
+    this.wake();
+  }
+
+  close(): void {
+    this.closed = true;
+    this.wake();
+  }
+
+  async* [Symbol.asyncIterator](): AsyncGenerator<SDKUserMessage> {
+    for (;;) {
+      while (this.waiting.length) yield this.waiting.shift()!;
+      if (this.closed) return;
+      await new Promise<void>(resolve => {
+        this.wake = resolve;
+      });
+    }
+  }
+}
+
 interface Asked {
   show: Waiting;
   done: Promise<void>;
@@ -324,6 +351,11 @@ class Chat {
   private abort = new AbortController();
   private servers: McpServerStatus[] | null = null;
   private asked: Asked | null = null;
+  /** Takes what the person says meanwhile; null when it is too late for this turn */
+  private inbox: Inbox | null = null;
+  /** Of that, what the model has not read yet, by uuid */
+  private readonly unread = new Map<string, Part>();
+  private circles = new Circles();
   private doing = '';
   /** Numbers of the parts the window does not have yet */
   private news = new Set<number>();
@@ -486,6 +518,7 @@ class Chat {
   private finish(answer: Message): void {
     const {store, tell} = this.owner.o;
     const {id, mode} = this.row;
+    this.unread.clear();
     this.parts.forEach(endPart);
     if (!this.stopped && !answer.error) delete answer.cut;
     this.running = null;
@@ -524,20 +557,36 @@ class Chat {
     ];
   }
 
+  /** The person says something while it works: the model reads it with its next step. false: too late, it has finished */
+  say(text: string, files: Attachment[]): boolean {
+    if (!this.inbox || this.stopped) return false;
+    const uuid = randomUUID();
+    const part: Part = {type: 'said', text, ...(files.length ? {files} : {}), state: 'run'};
+    this.unread.set(uuid, part);
+    this.push(part);
+    this.inbox.put({type: 'user', uuid, session_id: '', parent_tool_use_id: null, message: {role: 'user', content: this.content(text, files)}, priority: 'next'});
+    return true;
+  }
+
   private async run(body: Pick<SendBody, 'turn' | 'text' | 'files'>, answer: Message, earlier: string): Promise<void> {
     const {owner, row, memory} = this;
     const {relay} = owner.o;
     const sandbox = !!row.project && owner.sandbox;
-    const {promise: finished, resolve: finish} = Promise.withResolvers<void>();
-    const circles = new Circles();
+    const inbox = new Inbox();
+    const finish = (): void => {
+      this.inbox = null;
+      inbox.close();
+    };
+    this.circles = new Circles();
     this.byHand = body.text.startsWith('/compact');
+    if (!this.byHand) this.inbox = inbox;
     const content = this.content(earlier + body.text, body.files);
     let live: Query;
     const prompt = async function* (): AsyncGenerator<SDKUserMessage> {
       await null; // until live is there
       if (sandbox) await live.applyFlagSettings(sandboxOf(row.mode, row.project));
       yield {type: 'user', uuid: body.turn as SDKUserMessage['uuid'], session_id: '', parent_tool_use_id: null, message: {role: 'user', content}};
-      await finished; // closing the input earlier would leave nobody to ask for approval
+      yield* inbox; // it stays open to the end: otherwise there would be nobody to ask for approval
     };
     let stderr = '';
     this.tag = [row.id, body.turn, row.project].join('\n');
@@ -563,11 +612,12 @@ class Chat {
                 if (event.hook_event_name !== 'PreToolUse') return {};
                 const tool = event.tool_name;
                 const input = (event.tool_input || {}) as Input;
+                const {circles} = this;
                 const deny = (decision: 'ask' | 'deny', reason: string) => ({hookSpecificOutput: {hookEventName: 'PreToolUse' as const, permissionDecision: decision, permissionDecisionReason: reason}});
                 if (circles.before(event.tool_use_id, tool, input, row.mode === 'plan')) {
                   if (circles.hopeless && !answer.error) {
                     answer.error = 'โมเดลทำขั้นเดิมซ้ำไปมา ระบบจึงหยุดงานนี้ บอกทางไปต่อ หรือลองเปลี่ยนโมเดล';
-                    live.interrupt().catch(() => {});
+                    interrupt(live);
                   }
                   return deny('deny', SAME_AGAIN);
                 }
@@ -596,13 +646,13 @@ class Chat {
             }],
             PostToolUse: [{
               hooks: [async event => {
-                if (event.hook_event_name === 'PostToolUse') circles.after(event.tool_use_id, event.tool_response, ['Edit', 'Write', 'NotebookEdit'].includes(event.tool_name));
+                if (event.hook_event_name === 'PostToolUse') this.circles.after(event.tool_use_id, event.tool_response, ['Edit', 'Write', 'NotebookEdit'].includes(event.tool_name));
                 return {};
               }]
             }],
             PostToolUseFailure: [{
               hooks: [async event => {
-                if (event.hook_event_name === 'PostToolUseFailure') circles.after(event.tool_use_id, event.error);
+                if (event.hook_event_name === 'PostToolUseFailure') this.circles.after(event.tool_use_id, event.error);
                 return {};
               }]
             }]
@@ -617,8 +667,9 @@ class Chat {
         }
         this.take(answer, message, text);
         if (message.type === 'result') {
+          if (result?.is_error && !message.is_error) delete answer.error; // it went on with what the person said meanwhile
           result = message;
-          finish();
+          if (!this.unread.size || this.stopped) finish();
         }
       }
     } catch (e) {
@@ -654,7 +705,15 @@ class Chat {
   /** One message of the Agent SDK */
   private take(answer: Message, message: SDKMessage, text: {part: number}): void {
     const {parts} = this;
-    if (message.type === 'stream_event') {
+    const {type, command_uuid: said, state} = message as {type: string; command_uuid?: string; state?: string}; // not in the types of the SDK
+    if (type === 'command_lifecycle') {
+      const part = this.unread.get(said!);
+      if (!part || state === 'queued') return;
+      this.unread.delete(said!);
+      part.state = state === 'cancelled' ? 'stopped' : 'ok';
+      this.circles = new Circles(); // the same step may be what the person wants now
+      this.changed(parts.indexOf(part));
+    } else if (message.type === 'stream_event') {
       const {event} = message;
       if (message.parent_tool_use_id) return;
       if (event.type === 'content_block_start') {
@@ -670,7 +729,7 @@ class Chat {
       const inner = message.parent_tool_use_id;
       const {content, model} = message.message;
       if (message.error || model === '<synthetic>') {
-        answer.error = clip(content.map(c => (c.type === 'text' ? c.text : '')).join(' ').trim(), 600);
+        answer.error = clip(content.map(c => (c.type === 'text' ? c.text : '')).join(' ').trim().replace(/^API Error: \d+ (?=[ก-๙])/, ''), 600); // the words of Kit itself
         return;
       }
       for (const block of content) {
@@ -847,7 +906,7 @@ class Chat {
     this.asked?.reply({allow: false, stop: true});
     const {abort} = this;
     const late = setTimeout(() => abort.abort(), 5000);
-    this.query?.interrupt().catch(() => {});
+    if (this.query) interrupt(this.query);
     await this.running;
     clearTimeout(late);
   }
@@ -916,6 +975,10 @@ class Chat {
   }
 }
 
+/** Ends the turn, and forgets what the person said meanwhile: otherwise the model would go on with that */
+const interrupt = (query: Query): void => {
+  (query as {interrupt(o: {cancelQueued: boolean}): Promise<unknown>}).interrupt({cancelQueued: true}).catch(() => {});
+};
 const endPart = (part: Part): void => {
   if (part.state === 'run' || part.state === 'ask') part.state = 'stopped';
 };

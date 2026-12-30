@@ -58,6 +58,8 @@ export interface RelayOptions {
   route: (model: string) => Route;
   /** Passes a request on to an MCP server that the person signed in to */
   mcp?: (server: string, request: http.IncomingMessage, response: http.ServerResponse) => Promise<void>;
+  /** Why this may not cost anything now, '' when it may */
+  refuse?: () => string;
   /** cost in USD of one request made with a password that open() gave for `tag` */
   spent: (tag: string, usd: number, model: string) => void;
 }
@@ -67,6 +69,9 @@ const SHORT = 8000;
 
 /** Asking again would not help: this is told to the person */
 class Hopeless extends Error {}
+
+/** Whether a request to it costs money, as far as anybody knows */
+export const costs = ({told, price}: Route): boolean => (price ? price.input + price.output > 0 : told);
 
 /** What a model turned out not to know, learned from its refusals */
 interface Lacks {
@@ -144,6 +149,8 @@ export class Relay {
     } catch (e) {
       return fail(response, 400, (e as Error).message);
     }
+    const no = costs(route) && this.o.refuse?.();
+    if (no) return fail(response, 400, no);
     if (!route.native && url.pathname !== '/v1/messages') {
       return fail(response, 404, 'Not found'); // Claude Code makes its own guess then
     }

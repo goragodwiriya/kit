@@ -8,6 +8,7 @@ import {BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, pr
 import {query} from '@anthropic-ai/claude-agent-sdk';
 import {structuredPatch} from 'diff';
 import type {About, Action, Actions, Attachment, News, State} from '../shared/types.ts';
+import {Backups} from './backup.ts';
 import {Browser} from './browser.ts';
 import {MAX_PICTURES, convert, hasOffice, isDocument, pictureType, readDocument, readText} from './documents.ts';
 import {DRAWERS, draw} from './drawing.ts';
@@ -18,7 +19,7 @@ import {Logins} from './engine/logins.ts';
 import {Servers} from './engine/servers.ts';
 import {pdfText} from './pdftext.ts';
 import {PROVIDER_IDS, Providers} from './providers.ts';
-import {Relay} from './relay.ts';
+import {Relay, costs} from './relay.ts';
 import {Secrets} from './secrets.ts';
 import {Store} from './store.ts';
 import {Terminals} from './terminals.ts';
@@ -68,13 +69,19 @@ const shellPath = async (): Promise<string> => {
 };
 
 const start = async (): Promise<void> => {
+  await Backups.restore(home);
   const store = new Store(path.join(home, 'kit.db'));
   fs.chmodSync(path.join(home, 'kit.db'), 0o600);
   const secrets = new Secrets(store);
   await secrets.load([...PROVIDER_IDS, ...Providers.ownIds(store), 'mcp', 'mcp-login']);
   const providers = new Providers(store, secrets, {openrouter: process.env.KIT_UPSTREAM, ollama: process.env.KIT_OLLAMA});
   const servers = new Servers(secrets, () => store.settings(), new Logins(secrets, url => openWeb(url)));
-  const relay = new Relay({route: model => providers.route(model), spent: (tag, usd, model) => chats.spent(tag, usd, model), mcp: (name, request, response) => servers.pass(name, request, response)});
+  const backups = new Backups(home, store, backup => tell({type: 'backup', backup}));
+  /** What Kit itself pays for: searches and pictures */
+  const mayPay = (): void => {
+    if (store.spentUp) throw new Error(store.spentUp);
+  };
+  const relay = new Relay({route: model => providers.route(model), refuse: () => store.spentUp, spent: (tag, usd, model) => chats.spent(tag, usd, model), mcp: (name, request, response) => servers.pass(name, request, response)});
   await relay.start();
   const PATH = await shellPath();
   const browser = new Browser(root);
@@ -84,12 +91,18 @@ const start = async (): Promise<void> => {
     search: () => {
       if (!secrets.get('openrouter')) return null;
       const {url, headers} = providers.route('');
-      return (text, spent) => webSearch(text, {url, headers, spent});
+      return async (text, spent) => {
+        mayPay();
+        return webSearch(text, {url, headers, spent});
+      };
     },
     draw: () => {
       if (!secrets.get('openrouter')) return null;
       const {url, headers} = providers.route('');
-      return (wanted, model, spent) => draw(wanted, {url, headers, model, spent});
+      return async (wanted, model, spent) => {
+        mayPay();
+        return draw(wanted, {url, headers, model, spent});
+      };
     },
     root, browser: () => browser.ready()
   });
@@ -155,7 +168,10 @@ const start = async (): Promise<void> => {
         unsaved ? `มีไฟล์ที่แก้แล้วยังไม่ได้บันทึก ${unsaved} ไฟล์ การแก้จะหาย` : '',
         terminals.running.length ? `เทอร์มินัลยังรันอยู่: ${terminals.running.join(', ')}` : ''
       ].filter(Boolean);
-      if (lost.length && dialog.showMessageBoxSync(made, {type: 'question', message: 'ปิด Kit เลยไหม', detail: lost.join('\n'), buttons: ['ยังไม่ปิด', 'ปิดเลย'], defaultId: 0, cancelId: 0}) === 0) event.preventDefault();
+      if (lost.length && dialog.showMessageBoxSync(made, {type: 'question', message: 'ปิด Kit เลยไหม', detail: lost.join('\n'), buttons: ['ยังไม่ปิด', 'ปิดเลย'], defaultId: 0, cancelId: 0}) === 0) {
+        event.preventDefault();
+        backups.forget();
+      }
     });
     made.on('closed', () => {
       window = null;
@@ -255,15 +271,21 @@ const start = async (): Promise<void> => {
     return folder;
   };
 
+  /** @throws when the model cannot be asked now */
+  const ready = (model: string): void => {
+    if (costs(providers.route(model)) && store.spentUp) throw new Refused(store.spentUp);
+  };
+
   const actions: {[A in Action]: (body: Actions[A][0]) => Actions[A][1] | Promise<Actions[A][1]>} = {
-    state: (): State => ({ready: providers.ready(store.settings().model), settings: store.settings(), projects: chats.projects.list(), chats: chats.list(), spent: store.spent(), sandbox: chats.sandbox}),
+    state: (): State => ({ready: providers.ready(store.settings().model), settings: store.settings(), projects: chats.projects.list(), chats: chats.list(), spent: store.spent(), sandbox: chats.sandbox, backup: backups.state}),
     open: ({id}) => chats.open(id),
     send: body => {
-      providers.route(body.model);
+      ready(body.model);
       return chats.send(body);
     },
+    say: ({id, text, files}) => chats.get(id).say(text, files),
     retry: ({id, ...body}) => {
-      providers.route(body.model);
+      ready(body.model);
       return chats.get(id).retry(body);
     },
     answer: ({id, ...reply}) => (chats.get(id).reply(reply), null),
@@ -292,6 +314,7 @@ const start = async (): Promise<void> => {
       return null;
     },
     settings: change => {
+      if (change.limit !== undefined && !(change.limit >= 0 && change.limit <= 100_000)) throw new Refused('วงเงินต้องเป็นตัวเลขตั้งแต่ 0');
       const wrong = change.hosts?.find(h => !/^(\*\.)?[a-z\d-]+(\.[a-z\d-]+)+$/i.test(h));
       if (wrong) throw new Refused(`${wrong} ไม่ใช่ชื่อเว็บ เขียนแบบ example.com หรือ *.example.com`);
       const settings = store.saveSettings(change);
@@ -315,6 +338,24 @@ const start = async (): Promise<void> => {
     logoutServer: async ({name}) => (await servers.logins.logout(name), null),
     costs: () => store.costs(),
     about,
+    backup: () => backups.state,
+    chooseBackup: async ({off}) => {
+      const {canceled, filePaths} = off ? {canceled: false, filePaths: ['']} : await dialog.showOpenDialog(window!, {title: 'เลือกที่เก็บข้อมูลสำรอง ควรเป็นอีกดิสก์', properties: ['openDirectory', 'createDirectory']});
+      if (canceled) return null;
+      backups.choose(filePaths[0]);
+      if (!off) await backups.make();
+      return backups.state;
+    },
+    makeBackup: async () => (await backups.make(), backups.state),
+    restoreBackup: async () => {
+      const {folder} = backups.state;
+      const {canceled, filePaths} = await dialog.showOpenDialog(window!, {title: 'เลือกข้อมูลสำรองที่จะกลับไปใช้', defaultPath: folder || undefined, filters: [{name: 'ข้อมูลสำรองของ Kit', extensions: ['db']}], properties: ['openFile']});
+      if (canceled) return null;
+      backups.order(filePaths[0]);
+      app.relaunch();
+      app.quit();
+      return null;
+    },
     getBrowser: async () => (await browser.ready(), null),
     drawers: () => DRAWERS,
     savePicture: async ({name, title}) => {
@@ -382,6 +423,7 @@ const start = async (): Promise<void> => {
   asked = folderOf(process.argv);
   open();
 
+  backups.start();
   const sweeping = setTimeout(() => sweepFiles(home, store.files()), 10000);
 
   app.on('second-instance', (_, args) => {
@@ -399,6 +441,7 @@ const start = async (): Promise<void> => {
     } else if (state === 'open') {
       state = 'closing';
       clearTimeout(sweeping);
+      backups.stop();
       terminals.close();
       void chats.close().finally(() => {
         relay.close();

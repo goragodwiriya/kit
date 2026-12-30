@@ -2,7 +2,7 @@
  * An answer as a list of HTML blocks: its text, one line per edit and command
  * that opens to the diff or output, and one line for everything looked up in a row.
  */
-import type {Ask, Live, Part} from '../shared/types.ts';
+import type {Ask, Attachment, Live, Part} from '../shared/types.ts';
 import {esc, icon} from './dom.ts';
 import {markdown} from './markdown.ts';
 
@@ -25,15 +25,23 @@ const picturesHtml = (parts: Part[]): string => {
   const all = parts.flatMap(p => p.pictures || []);
   return all.length ? `<div class="pictures${all.length > 2 ? ' is-many' : ''}">${all.map(p => `<button type="button" data-do="picture" data-name="${esc(p.name)}" data-path="${esc(p.file)}" title="${esc(p.title)}"><img src="files/${esc(p.name)}" alt="${esc(p.title)}"></button>`).join('')}</div>` : '';
 };
+export const attachedHtml = (files: Attachment[] = []): string => (!files.length ? '' : `<div class="attached">${files.map(f => (f.kind === 'image'
+  ? `<img src="files/${esc(f.name)}" alt="${esc(f.title)}" title="${esc(f.title)}" data-do="picture" data-name="${esc(f.name)}">` : `<span class="file">${icon('file')}${esc(f.title)}</span>`)).join('')}</div>`);
+/** What the person said while the AI worked */
+const saidHtml = (p: Part, i: number, live: boolean): string => `<div class="said">${attachedHtml(p.files)}${p.text ? `<div class="bubble">${esc(p.text)}</div>` : ''}`
+  + (p.state === 'run' ? '<small>AI จะอ่านเมื่อจบขั้นที่ทำอยู่</small>' : p.state === 'stopped' ? `<small>AI ยังไม่ได้อ่าน${live ? '' : ` <button type="button" class="link" data-do="again" data-part="${i}">ส่งอีกครั้ง</button>`}</small>` : '') + '</div>';
 const look = (p: Part): string => `<code>${esc(p.tool)}</code> ${esc(p.about)}`;
 
 export const blocksOf = (parts: Part[], live: Live | null): string[] => {
   const blocks: string[] = [];
   const ask = live?.ask;
+  const end = parts.at(-1);
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
     if (p.type === 'text') {
       if (p.text!.trim()) blocks.push(`<div class="md">${markdown(p.text!)}</div>`);
+    } else if (p.type === 'said') {
+      blocks.push(saidHtml(p, i, !!live));
     } else if (p.type === 'note') {
       blocks.push(`<p class="did">${esc(p.text)}</p>`);
     } else if (p.kind === 'look') {
@@ -59,7 +67,7 @@ export const blocksOf = (parts: Part[], live: Live | null): string[] => {
   }
   if (ask) {
     blocks.push(askHtml(ask, ask.what || parts[ask.part] || {type: 'tool'}));
-  } else if (live && !live.parts.at(-1)?.text) {
+  } else if (live && (end?.type === 'said' || !end?.text)) {
     blocks.push(`<div class="doing">${dots}${DOING[live.doing] || (live.doing ? `กำลังเตรียม ${esc(live.doing)}` : '')}</div>`);
   }
   return blocks;

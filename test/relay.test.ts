@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
-import {Meter, Relay} from '../src/main/relay.ts';
+import {Meter, Relay, type Price} from '../src/main/relay.ts';
 import {fakeModel, routeTo, type FakeModel} from './model.ts';
 
 let model: FakeModel;
@@ -49,6 +49,30 @@ test('little credit: a shorter answer is asked for, and then the person is told'
   assert.match(await answer.text(), /เครดิตของ Test ไม่พอ/);
   model.say = say;
   relay.shut(password);
+});
+
+test('nothing that costs money is sent when the limit is reached', async () => {
+  let up = '';
+  let price: Price | null = null;
+  const strict = new Relay({route: name => routeTo(model.url, {price, told: !price})(name), refuse: () => up, spent: () => {}});
+  await strict.start();
+  try {
+    const password = strict.open('d');
+    const ask = (): Promise<Response> => fetch(strict.url + '/v1/messages', {method: 'POST', headers: {authorization: `Bearer ${password}`}, body: '{"model":"m","messages":[]}'});
+    assert.equal((await ask()).status, 200);
+    up = 'ครบวงเงิน';
+    const before = model.requests.length;
+    const answer = await ask();
+    assert.equal(answer.status, 400);
+    assert.match(await answer.text(), /ครบวงเงิน/);
+    price = {input: 1, output: 1, cacheRead: 0, cacheWrite: 0};
+    assert.equal((await ask()).status, 400);
+    assert.equal(model.requests.length, before);
+    price = {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}; // free
+    assert.equal((await ask()).status, 200);
+  } finally {
+    strict.close();
+  }
 });
 
 test('what a broken off answer cost is asked for afterwards', async () => {

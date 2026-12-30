@@ -132,12 +132,19 @@ input:not([type=checkbox], [type=radio]), textarea, dialog select {
   gap: .5rem;
   padding-left: .4rem;
 }
-#side header strong, #side footer span {
+#side header strong, #month {
   flex: 1;
 }
-#side footer span {
+#month {
+  padding: .2rem 0;
+  border: 0;
+  background: none;
   color: var(--muted);
   font-size: .85rem;
+  text-align: left;
+}
+#month:hover {
+  text-decoration: underline;
 }
 #new {
   justify-content: center;
@@ -247,6 +254,21 @@ input:not([type=checkbox], [type=radio]), textarea, dialog select {
 @keyframes pulse {
   50% {opacity: .35;}
 }
+#month.is-near {
+  color: var(--warn);
+}
+#month.is-over {
+  color: var(--bad);
+}
+#late {
+  margin: 0 0 .4rem;
+  padding: .35rem .6rem;
+  border: 1px solid var(--warn);
+  border-radius: .5rem;
+  background: none;
+  color: var(--warn);
+  font-size: .82rem;
+}
 /* ---- The chat ---- */
 #main {
   position: relative;
@@ -297,6 +319,16 @@ input:not([type=checkbox], [type=radio]), textarea, dialog select {
   background: light-dark(#e3f0f2, #1b343c);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+.said {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  margin: .9rem 0;
+}
+.said small {
+  padding-top: .25rem;
+  color: var(--muted);
 }
 .attached {
   display: flex;
@@ -805,7 +837,19 @@ dialog:has(.picture) {
   color: #fff;
   flex: none;
 }
-#send.is-stop svg {
+#stop {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+  flex: none;
+}
+#stop svg {
   width: .85rem;
   fill: currentColor;
 }
