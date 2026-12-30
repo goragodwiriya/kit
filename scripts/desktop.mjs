@@ -19,7 +19,7 @@ Name=Kit
 Comment=แชตกับ AI และให้ AI ทำงานกับโค้ดในเครื่อง
 Exec="${electron}" "${root}"
 Icon=${path.join(root, 'assets/icon.png')}
-StartupWMClass=kit
+StartupWMClass=kit-ai
 Categories=Development;
 `)}`);
 

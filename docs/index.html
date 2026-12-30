@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit แชตกับ AI ที่ลงมือทำงานในโปรเจ็คของคุณ</title>
+<meta name="description" content="Kit แอปแชตกับ AI สำหรับ Linux และ Windows พิมพ์บอกเป็นภาษาไทย แล้ว AI อ่านโค้ด แก้ไฟล์ หารูป และเปิดดูหน้าเว็บให้เอง เลือกโมเดลได้หลายร้อยตัว ฟรีและเปิดโค้ด">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Kit แชตกับ AI ที่ลงมือทำงานในโปรเจ็คของคุณ">
+<meta property="og:description" content="พิมพ์บอกเป็นภาษาไทย แล้ว AI แก้โค้ด หารูป และเปิดดูหน้าเว็บให้เอง สำหรับ Linux และ Windows ฟรีและเปิดโค้ด">
+<meta property="og:url" content="https://goragodwiriya.github.io/kit/">
+<meta property="og:image" content="https://goragodwiriya.github.io/kit/site/og.jpg">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://goragodwiriya.github.io/kit/">
+<link rel="icon" href="site/icon.svg" type="image/svg+xml">
+<link rel="preload" href="site/anuphan-thai.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/style.css">
+</head>
+<body>
+
+<header class="wrap top">
+  <a class="brand" href="#main"><img src="site/logo.svg" alt="" width="40" height="40">Kit</a>
+  <nav aria-label="ในหน้านี้">
+    <a href="#examples">ตัวอย่างงาน</a>
+    <a href="#knowledge">ต่อคลังความรู้</a>
+    <a href="#install">ติดตั้ง</a>
+    <a href="https://github.com/goragodwiriya/kit">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="hero wrap">
+  <div class="say">
+    <h1><span>บอกเป็นภาษาไทย</span> <span>แล้ว AI ลงมือทำ</span> <span>ในโปรเจ็คของคุณ</span></h1>
+    <p>Kit เป็นแอปแชตบนเครื่องคุณเอง ถามเรื่องทั่วไปก็ได้ ให้แก้โค้ด หารูปประกอบ แล้วเปิดดูหน้าเว็บที่เพิ่งแก้ก็ได้ ตัวแอปฟรีและเปิดโค้ด จ่ายเฉพาะค่าโมเดลที่ใช้</p>
+    <p class="get">
+      <a class="btn" data-os="linux" href="https://github.com/goragodwiriya/kit/releases/latest/download/kit_amd64.deb">ดาวน์โหลดสำหรับ Linux <small>.deb 180 MB</small></a>
+      <a class="btn" data-os="windows" href="https://github.com/goragodwiriya/kit/releases/latest/download/Kit-Setup-x64.exe">ดาวน์โหลดสำหรับ Windows <small>.exe 195 MB</small></a>
+    </p>
+    <p class="need">ต้องมีคีย์ API ของคุณเอง เช่นจาก OpenRouter หรือใช้โมเดลที่รันในเครื่องด้วย Ollama</p>
+  </div>
+  <figure>
+    <a class="pic" href="site/hero.webp"><picture><source media="(max-width: 40rem)" srcset="site/hero-m.webp" width="1000" height="853"><img src="site/hero.webp" srcset="site/hero-s.webp 900w, site/hero.webp 1760w" sizes="(max-width: 75rem) 94vw, 70rem" width="1760" height="1164" alt="หน้าต่าง Kit: ผู้ใช้สั่งเพิ่มส่วนรีวิวจากลูกค้า แล้วพิมพ์ต่อว่าใส่ดาวสีส้มด้วย AI แก้ index.html กับ style.css และเปิดหน้าเว็บมาดูผล"></picture></a>
+    <figcaption>นึกอะไรออกระหว่างที่ AI ทำงานก็พิมพ์ต่อได้เลย AI อ่านแล้วทำตามในขั้นถัดไป เหมือนข้อความเรื่องดาวสีส้มในภาพ</figcaption>
+  </figure>
+</section>
+
+<section id="examples">
+  <div class="wrap">
+    <h2>พิมพ์แบบนี้ ได้แบบนี้</h2>
+    <p class="lead">ทุกภาพในหน้านี้ถ่ายจากแอปจริงกับโปรเจ็คตัวอย่าง ใช้โมเดล DeepSeek V4.1 Flash ตัวเลขค่าใช้จ่ายคือยอดจริงของงานนั้น</p>
+
+    <article>
+      <p class="ask">เพิ่มเมนูแนะนำ 3 รายการ พร้อมรูปจากคลัง ชื่อ คำบรรยายสั้น ๆ และราคา แล้วเปิดดูให้ด้วยว่าสวยทั้งจอคอมและมือถือ</p>
+      <a class="pic" href="site/menu.webp"><picture><source media="(max-width: 40rem)" srcset="site/menu-m.webp" width="1000" height="724"><img src="site/menu.webp" srcset="site/menu-s.webp 900w, site/menu.webp 1760w" sizes="(max-width: 62rem) 94vw, 58rem" width="1760" height="1073" loading="lazy" alt="ภาพหน้าเว็บร้านกาแฟขนาดจอคอมและมือถือที่ AI ถ่ายมาตรวจ พร้อมสรุปสิ่งที่เพิ่มใน index.html และ style.css"></picture></a>
+      <p class="note">AI เลือกรูปจากคลัง 445 รูปที่มากับ Kit คัดลอกเข้าโปรเจ็ค แก้ HTML กับ CSS แล้วเปิดหน้าเว็บดูทั้งสองขนาดก่อนตอบ <b>ค่าใช้จ่าย $0.0082</b></p>
+    </article>
+
+    <article>
+      <p class="ask">ตะกร้าคิดราคาผิด สั่งลาเต้แก้วละ 65 บาท 5 แก้ว ได้แค่ 65 บาท ช่วยหาสาเหตุแล้วแก้ แล้วลองคำนวณให้ดูด้วย</p>
+      <a class="pic" href="site/fix.webp"><picture><source media="(max-width: 40rem)" srcset="site/fix-m.webp" width="1000" height="604"><img src="site/fix.webp" srcset="site/fix-s.webp 900w, site/fix.webp 1760w" sizes="(max-width: 62rem) 94vw, 58rem" width="1760" height="923" loading="lazy" alt="แชตอยู่ซ้าย มีตารางผลการคำนวณหลังแก้ แผง Git อยู่ขวา แสดงสองบรรทัดของ cart.js ที่เปลี่ยน"></picture></a>
+      <p class="note">AI พบจุดที่ผิดสองจุด แก้ แล้วรันโค้ดจริงให้ดูผล แผง Git ข้างแชตแสดงบรรทัดที่เปลี่ยน และ commit จากตรงนั้นได้ <b>ค่าใช้จ่าย $0.0013</b></p>
+    </article>
+
+    <article>
+      <p class="ask"><i>ยอดขาย.xlsx</i>สรุปเป็นตารางยอดรวมแต่ละเมนู แล้วบอกแนวโน้มสั้น ๆ ว่าไตรมาสหน้าควรดันเมนูไหน</p>
+      <a class="pic" href="site/sales.webp"><picture><source media="(max-width: 40rem)" srcset="site/sales-m.webp" width="1000" height="754"><img src="site/sales.webp" srcset="site/sales-s.webp 900w, site/sales.webp 1760w" sizes="(max-width: 62rem) 94vw, 58rem" width="1760" height="1127" loading="lazy" alt="ตารางยอดขายรวมสามเดือนของแต่ละเมนู พร้อมข้อสังเกตเรื่องแนวโน้ม"></picture></a>
+      <p class="note">แนบ Excel, Word, PowerPoint, PDF หรือรูป แล้วถามได้เลยโดยไม่ต้องเปิดโปรเจ็ค บันทึกคำตอบเป็น PDF, Word หรือ Markdown ได้ <b>ค่าใช้จ่าย $0.0006</b></p>
+    </article>
+  </div>
+</section>
+
+<section id="limits">
+  <div class="wrap">
+    <h2>ทำเองได้ แต่มีขอบเขต</h2>
+    <p class="lead">โหมดทำงานเองไม่ต้องกดอนุมัติทุกขั้น เพราะคำสั่งของ AI รันใน sandbox ที่แก้ได้เฉพาะโฟลเดอร์ของโปรเจ็ค ถ้าอยากดูทุกการแก้ก่อน เลือกโหมดถามก่อนแก้หรือให้วางแผนก่อนได้</p>
+    <img class="card" src="site/ask.webp" srcset="site/ask-s.webp 900w, site/ask.webp 1500w" sizes="(max-width: 50rem) 94vw, 46rem" width="1500" height="614" loading="lazy" alt="กล่องถามว่าให้ AI รันคำสั่ง git push ไหม มีปุ่มอนุญาต ไม่อนุญาต และช่องบอกเหตุผล">
+    <div class="cols">
+      <div>
+        <h3>ทำได้เลย</h3>
+        <ul>
+          <li>อ่านโค้ดและค้นไฟล์ในเครื่อง</li>
+          <li>แก้ไฟล์ในโปรเจ็ค ย้อนไฟล์กลับได้ทุกข้อความ</li>
+          <li>รันคำสั่งและเทสต์ใน sandbox</li>
+          <li>เปิดดูหน้าเว็บและถ่ายภาพหน้าจอ</li>
+        </ul>
+      </div>
+      <div>
+        <h3>ถามก่อนทุกครั้ง</h3>
+        <ul>
+          <li>สิ่งที่ย้อนคืนไม่ได้ เช่น <code>git push</code> <code>git reset --hard</code> หรือลบทั้งโฟลเดอร์</li>
+          <li>แก้ไฟล์นอกโปรเจ็ค หรือรันคำสั่งนอก sandbox</li>
+          <li>เครื่องมือ MCP ที่แก้ข้อมูลได้ จนกว่าคุณจะอนุญาตไว้</li>
+        </ul>
+      </div>
+      <div>
+        <h3>ไม่ให้แตะ</h3>
+        <ul>
+          <li>ไฟล์รหัสผ่านและคีย์ เช่น <code>.env</code> และ <code>~/.ssh</code></li>
+          <li>คีย์ API ของคุณ ซึ่งไม่ถึง AI และไม่ถึงคำสั่งที่มันรัน</li>
+        </ul>
+      </div>
+    </div>
+    <p class="mind"><b>บน Windows ไม่มี sandbox</b> Kit จึงถามก่อนรันคำสั่ง ยกเว้นคำสั่งง่าย ๆ ที่แค่อ่านหรือเขียนไฟล์ในโปรเจ็ค บน Linux ใช้ bubblewrap ซึ่งตัวติดตั้งลงให้พร้อมกัน sandbox ช่วยกันความผิดพลาด ไม่ได้ออกแบบมากันโปรแกรมที่ตั้งใจหลุดออกไป</p>
+  </div>
+</section>
+
+<section id="models">
+  <div class="wrap side">
+    <div>
+      <h2>เลือกโมเดลเอง เห็นราคาก่อนใช้</h2>
+      <p>คีย์ OpenRouter คีย์เดียวใช้ได้กว่า 300 โมเดล ตั้งแต่ตัวฟรีไปจนถึงตัวที่เก่งที่สุด สลับโมเดลกลางแชตได้ งานง่ายใช้ตัวถูก งานยากค่อยใช้ตัวแพง</p>
+      <dl>
+        <dt>ใช้คีย์ตรงของแต่ละเจ้า</dt><dd>Anthropic, OpenAI, Google, DeepSeek, Z.ai, Moonshot, MiniMax, xAI, Mistral, Groq และที่อยู่อื่นที่เข้ากันได้กับ OpenAI หรือ Anthropic</dd>
+        <dt>รันในเครื่อง ไม่เสียเงิน</dt><dd>Ollama กับ LM Studio หาเจอเองเมื่อเปิดอยู่</dd>
+        <dt>ตั้งวงเงินต่อเดือน</dt><dd>ใช้ครบแล้ว Kit หยุดส่งคำขอที่มีค่าใช้จ่าย จนขึ้นเดือนใหม่หรือคุณเพิ่มวงเงิน</dd>
+        <dt>ดูยอดได้ตลอด</dt><dd>ใต้ทุกคำตอบ และรวมตามเดือน โปรเจ็ค และโมเดล</dd>
+      </dl>
+    </div>
+    <img src="site/models.webp" srcset="site/models-s.webp 760w, site/models.webp 1300w" sizes="(max-width: 60rem) 94vw, 34rem" width="1300" height="1440" loading="lazy" alt="หน้าต่างเลือกโมเดล มีช่องค้นหา ตัวกรองดูรูปได้กับฟรี และรายการโมเดลพร้อมราคาต่อล้านโทเค็น">
+  </div>
+</section>
+
+<section id="knowledge">
+  <div class="wrap">
+    <h2>ให้ AI รู้เรื่องที่มีแต่คุณรู้</h2>
+    <p class="lead">โมเดลรู้เรื่องทั่วไป แต่ไม่รู้ว่าทีมคุณใช้แบบแผนอะไร เคยตัดสินใจอะไรไว้ หรือเฟรมเวิร์กของคุณเขียนอย่างไร Kit ต่อความรู้พวกนี้ให้ AI ได้ผ่าน MCP และตัวที่ผู้พัฒนา Kit ใช้ทุกวันคือ <a href="https://github.com/goragodwiriya/mcp">goragodwiriya/mcp</a> คลังความรู้ส่วนตัวที่เปิดโค้ดเช่นกัน</p>
+    <a class="pic" href="site/knowledge.webp"><picture><source media="(max-width: 40rem)" srcset="site/knowledge-m.webp" width="1000" height="778"><img src="site/knowledge.webp" srcset="site/knowledge-s.webp 900w, site/knowledge.webp 1760w" sizes="(max-width: 62rem) 94vw, 58rem" width="1760" height="1160" loading="lazy" alt="ถามวิธีทำตารางใน Now.js AI ค้นคลังความรู้ personal-kb แล้วตอบด้วยตัวอย่าง HTML ที่ใช้ TableManager"></picture></a>
+    <div class="cols two">
+      <div>
+        <h3>คลังนี้ให้อะไรกับ AI</h3>
+        <ul>
+          <li>ความรู้และตัวอย่างโค้ดที่คุณเก็บไว้ ค้นเป็นภาษาไทยได้</li>
+          <li>ความจำของแต่ละโปรเจ็ค และบันทึกส่งต่องานข้ามแชต</li>
+          <li>โครงสร้างและข้อมูลใน MySQL หรือ MariaDB แบบอ่านอย่างเดียว</li>
+          <li>กฎและ API ของ Now.js กับ Kotchasan สำหรับคนที่ใช้สองเฟรมเวิร์กนี้</li>
+        </ul>
+      </div>
+      <div>
+        <h3>ต่างกันแค่ไหน</h3>
+        <table>
+          <thead><tr><th>คำถามเดียวกันเรื่อง Now.js</th><th>ค่าใช้จ่ายต่อคำตอบ</th></tr></thead>
+          <tbody>
+            <tr><td>ต่อคลังความรู้</td><td>$0.008–0.018</td></tr>
+            <tr><td>ไม่ต่อ</td><td>$0.032–0.034</td></tr>
+          </tbody>
+        </table>
+        <p>ถ้าไม่ต่อ AI ต้องไล่อ่านโค้ดจากเว็บเอง ส่วนเรื่องที่อยู่แต่ในทีมคุณ มันหาไม่ได้เลย ตัวเลขนี้มาจากการลอง 5 ครั้งด้วยโมเดลเดียวกัน ของคุณจะต่างไปตามคำถาม</p>
+      </div>
+    </div>
+    <h3 id="connect">ต่อเข้ากับ Kit</h3>
+    <p>mcp เป็นโปรแกรมแยก ไม่มากับ Kit และไม่บังคับ ใช้ PHP 8 กับ MySQL หรือ MariaDB ติดตั้งตาม <a href="https://github.com/goragodwiriya/mcp#readme">คู่มือใน repo</a> แล้ววางข้อความนี้ใน <b>ตั้งค่า → MCP → เพิ่มเซิร์ฟเวอร์ MCP</b> โดยแก้ที่อยู่ให้ตรงกับเครื่องคุณ</p>
+    <pre><code>{"mcpServers": {"personal-kb": {"command": "php", "args": ["/home/you/mcp/server.php"]}}}</code></pre>
+    <p>MCP server ตัวอื่นก็ต่อได้ ทั้งโปรแกรมในเครื่องและแบบที่อยู่เว็บ ตัวที่ต้องเข้าสู่ระบบอย่าง Notion หรือ Linear มีปุ่มเข้าสู่ระบบให้</p>
+  </div>
+</section>
+
+<section id="all">
+  <div class="wrap">
+    <h2>ทั้งหมดที่ทำได้</h2>
+    <div class="cols two all">
+      <div>
+        <h3>แชต</h3>
+        <ul>
+          <li>พิมพ์สั่งเพิ่มระหว่างที่ AI ทำงาน</li>
+          <li>แก้คำถามเดิม หรือให้ตอบใหม่</li>
+          <li>ค้นข้อความในทุกแชต</li>
+          <li>ค้นเว็บเมื่อต้องใช้ข้อมูลใหม่ ครั้งละราว $0.006</li>
+          <li>ย่อแชตยาวเป็นสรุปเองก่อนโมเดลเต็ม ข้อความเดิมยังอ่านได้ครบ</li>
+          <li>บันทึกคำตอบหรือทั้งแชตเป็น PDF, Word, Markdown</li>
+        </ul>
+      </div>
+      <div>
+        <h3>งานในโปรเจ็ค</h3>
+        <ul>
+          <li>เลือกได้ว่าให้ทำเอง ถามก่อนแก้ หรือวางแผนก่อน</li>
+          <li>ปุ่มตรวจงาน ให้ AI อีกตัวที่ไม่เห็นแชตนี้ตรวจด้วยสายตาใหม่</li>
+          <li>แผงไฟล์ แผง Git และเทอร์มินัลข้างแชต</li>
+          <li>คลิกขวาที่โฟลเดอร์แล้วเปิดเป็นโปรเจ็คได้ ใน File Explorer และ Nemo</li>
+          <li>หยุด AI ที่ทำขั้นเดิมซ้ำโดยไม่คืบหน้า</li>
+        </ul>
+      </div>
+      <div>
+        <h3>หน้าเว็บและรูป</h3>
+        <ul>
+          <li><code>kit-look</code> เปิดหน้าเว็บ อ่านเนื้อหา หาข้อผิดพลาด และถ่ายภาพ</li>
+          <li><code>kit-e2e</code> รันเทสต์ Playwright โดยไม่ต้องติดตั้งอะไรในโปรเจ็ค</li>
+          <li>คลังรูปตัวอย่าง 445 รูป 22 หมวด ใช้ในงานของคุณได้</li>
+          <li>สร้างและแก้รูปผ่าน OpenRouter ราว $0.01 ต่อรูป</li>
+        </ul>
+      </div>
+      <div>
+        <h3>ข้อมูลของคุณ</h3>
+        <ul>
+          <li>แชต ค่าใช้จ่าย และรูปเก็บในเครื่องคุณ ไม่ต้องสมัครบัญชีกับ Kit</li>
+          <li>คีย์เข้ารหัสด้วยระบบเก็บรหัสผ่านของเครื่อง</li>
+          <li>สำเนาแชตทุกวันไปโฟลเดอร์ที่คุณเลือก เก็บย้อนหลัง 14 วัน โดยไม่มีคีย์อยู่ในนั้น</li>
+          <li>หน้าจอสว่างและมืด</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2>ติดตั้ง</h2>
+    <div class="cols two">
+      <div class="os">
+        <h3>Linux</h3>
+        <p>Ubuntu 22.04 ขึ้นไป, Linux Mint 21 ขึ้นไป, Debian 12 ขึ้นไป (64 บิต)</p>
+        <p><a class="btn" href="https://github.com/goragodwiriya/kit/releases/latest/download/kit_amd64.deb">ดาวน์โหลด kit_amd64.deb</a></p>
+        <pre><code>sudo apt install ./kit_amd64.deb</code></pre>
+        <p>เปิดจากเมนูโปรแกรม หรือพิมพ์ <code>kit-ai</code> ถ้าจะบันทึกคำตอบเป็น Word หรือเปิดไฟล์ Office แบบเก่า เช่น <code>.doc</code> ให้มี LibreOffice ด้วย</p>
+      </div>
+      <div class="os">
+        <h3>Windows</h3>
+        <p>Windows 10 หรือ 11 (64 บิต) ติดตั้งเฉพาะบัญชีของคุณ ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ</p>
+        <p><a class="btn" href="https://github.com/goragodwiriya/kit/releases/latest/download/Kit-Setup-x64.exe">ดาวน์โหลด Kit-Setup-x64.exe</a></p>
+        <p>ไฟล์ยังไม่ได้เซ็นรับรอง Windows จะเตือนก่อนเปิด ให้กด <b>ข้อมูลเพิ่มเติม</b> (More info) แล้วกด <b>เรียกใช้ต่อไป</b> (Run anyway) แนะนำให้ติดตั้ง <a href="https://git-scm.com/downloads/win">Git สำหรับ Windows</a> ด้วย ถ้าไม่มี AI ใช้ PowerShell แทน ส่วนการบันทึกเป็น Word ต้องมี LibreOffice เหมือนบน Linux</p>
+      </div>
+    </div>
+    <h3>เปิดครั้งแรก</h3>
+    <ol>
+      <li>วางคีย์จาก <a href="https://openrouter.ai/keys">openrouter.ai/keys</a> หรือเลือกคีย์ของเจ้าอื่น หรือโมเดลในเครื่อง</li>
+      <li>รอ Kit ดาวน์โหลด Claude Code ครั้งเดียว ราว 170 MB เป็นส่วนที่ AI ใช้อ่านและแก้ไฟล์</li>
+      <li>พิมพ์ถามได้เลย หรือกด <b>เพิ่มโปรเจ็ค</b> แล้วเลือกโฟลเดอร์ที่จะให้ AI ทำงาน</li>
+    </ol>
+    <p>ตรวจว่าไฟล์ที่ดาวน์โหลดครบถ้วนได้จาก <a href="https://github.com/goragodwiriya/kit/releases/latest/download/SHA256SUMS">SHA256SUMS</a> รุ่นก่อนหน้าอยู่ที่ <a href="https://github.com/goragodwiriya/kit/releases">หน้า Releases</a> ถ้าจะรันจากซอร์สโค้ด ใช้ Node.js 22.18 ขึ้นไป แล้วสั่ง <code>npm install</code> กับ <code>npm start</code></p>
+  </div>
+</section>
+
+<section id="know">
+  <div class="wrap">
+    <h2>เรื่องที่ควรรู้ก่อนใช้</h2>
+    <details><summary>ข้อมูลของฉันถูกส่งไปที่ไหน</summary><p>สิ่งที่พิมพ์ ไฟล์ที่ AI อ่าน และผลของคำสั่ง ถูกส่งไปที่ผู้ให้บริการของโมเดลที่คุณเลือก และผ่าน OpenRouter ถ้าใช้คีย์ของ OpenRouter ไม่ผ่านเซิร์ฟเวอร์ของผู้พัฒนา Kit ถ้าใช้โมเดลในเครื่อง ข้อความไม่ออกจากเครื่อง ยกเว้นคำที่ใช้ค้นเว็บ</p></details>
+    <details><summary>เดือนหนึ่งเสียเงินเท่าไร</summary><p>ขึ้นกับโมเดลและงาน Kit ไม่คิดเงินเพิ่ม งานสามอย่างในหัวข้อตัวอย่างรวมกันราว $0.01 ด้วยโมเดลราคาถูก ถ้าใช้โมเดลราคาแพงกับโปรเจ็คใหญ่ คำตอบเดียวอาจหลายสิบเซ็นต์ จึงควรตั้งวงเงินต่อเดือนไว้ใน <b>ตั้งค่า → ค่าใช้จ่าย</b></p></details>
+    <details><summary>ใช้บัญชีรายเดือนของ Claude หรือ ChatGPT ได้ไหม</summary><p>ไม่ได้ ต้องเป็นคีย์ API ซึ่งคิดเงินตามที่ใช้ แยกจากแพ็กเกจรายเดือน</p></details>
+    <details><summary>Kit เกี่ยวข้องกับ Anthropic ไหม</summary><p>ไม่ Kit เป็นโปรเจ็คอิสระที่ใช้ Claude Agent SDK กับ Claude Code ของ Anthropic เป็นส่วนที่อ่านและแก้ไฟล์ ส่วนนี้ไม่ได้เปิดโค้ดและไม่ได้รวมอยู่ในตัวติดตั้ง Kit ดาวน์โหลดจาก npm โดยไม่ดัดแปลงและตรวจว่าตรงกับต้นฉบับ การใช้งานเป็นไปตาม<a href="https://code.claude.com/docs/en/legal-and-compliance">เงื่อนไขของ Anthropic</a> เลือกใช้โมเดลของเจ้าอื่นได้ตามปกติ</p></details>
+    <details><summary>AI ทำงานพลาดได้ไหม</summary><p>ได้ ทั้งตอบผิดและแก้ผิด ใช้ Git กับโปรเจ็คที่ให้ AI ทำงานเสมอ ดูสิ่งที่เปลี่ยนก่อน commit และย้อนไฟล์กลับได้จากข้อความในแชต</p></details>
+    <details><summary>อัปเดตอย่างไร</summary><p>ดาวน์โหลดตัวติดตั้งรุ่นใหม่แล้วติดตั้งทับ แชตและค่าตั้งยังอยู่ ตอนนี้ยังไม่มีการอัปเดตอัตโนมัติ</p></details>
+    <details><summary>มีสำหรับ macOS หรือภาษาอังกฤษไหม</summary><p>ยังไม่มีตัวติดตั้งสำหรับ macOS และหน้าจอมีเฉพาะภาษาไทย แต่คุยกับ AI เป็นภาษาอะไรก็ได้</p></details>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><img src="site/icon.svg" alt="" width="28" height="28"> <b>Kit</b> โดย <a href="https://github.com/goragodwiriya">Goragod Wiriya</a> สัญญาอนุญาต <a href="https://github.com/goragodwiriya/kit/blob/main/LICENSE">MIT</a></p>
+    <p><a href="https://github.com/goragodwiriya/kit">ซอร์สโค้ด</a> <a href="https://github.com/goragodwiriya/kit/issues">แจ้งปัญหา</a> <a href="https://github.com/goragodwiriya/mcp">คลังความรู้ mcp</a></p>
+    <p lang="en">Kit is a desktop AI chat for Linux and Windows that can also work on the code in your projects. The interface is in Thai.</p>
+  </div>
+</footer>
+
+<script>
+// ปุ่มของระบบที่ใช้อยู่ขึ้นก่อน
+if (/Windows/.test(navigator.userAgent)) document.documentElement.classList.add('windows');
+</script>
+</body>
+</html>
