@@ -65,7 +65,10 @@ test('too late, or while the chat is summed up: it has to be a question of its o
   const {chat} = await talk({say: steps({text: 'จบ'})});
   assert.equal(chats.get(chat).say('ช้าไป', []), false);
   const say = meanwhile('ระหว่างย่อ', () => true);
-  await talk({chat, text: '/compact', say: () => [{text: '<summary>สรุป</summary>'}], live: say.live});
+  await talk({chat, text: '/compact', live: say.live, say: async () => {
+    await wait(500); // the window hears of it before it is over
+    return [{text: '<summary>สรุป</summary>'}];
+  }});
   assert.equal(say.given(), false);
 });
 

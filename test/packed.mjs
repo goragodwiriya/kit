@@ -37,6 +37,7 @@ try {
   page.setDefaultTimeout(20000);
   page.on('pageerror', e => wrong.push(String(e)));
   // It was opened with a folder: the dialog for a new project is there
+  say(JSON.stringify(await app.evaluate(() => process.argv)));
   await page.waitForSelector('dialog [name=name]');
   assert.equal(await page.inputValue('dialog [name=name]'), 'ร้าน ของฉัน');
   await page.click('dialog [type=submit]');

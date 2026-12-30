@@ -252,7 +252,9 @@ const drawBox = (): void => {
 };
 const grow = (): void => {
   input.style.height = 'auto';
-  input.style.height = Math.min(input.scrollHeight, 260) + 'px';
+  const height = input.scrollHeight;
+  input.style.height = Math.min(height, 260) + 'px';
+  input.style.overflowY = height > 260 ? 'auto' : 'hidden'; // a part of a pixel would give it a scrollbar
   drawSend();
 };
 const fill = (text: string): void => {
