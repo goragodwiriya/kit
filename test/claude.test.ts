@@ -1,18 +1,18 @@
 /** Getting Claude Code at the first start */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {createHash, randomBytes} from 'node:crypto';
 import {after, before, test} from 'node:test';
 import {gzipSync} from 'node:zlib';
 import {ClaudeCode, type Source} from '../src/main/claude.ts';
 import type {Engine} from '../src/shared/types.ts';
+import {temporary} from './model.ts';
 
 const name = process.platform === 'win32' ? 'claude.exe' : 'claude';
 let dir: string;
 before(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-claude-'));
+  dir = temporary('kit-claude-');
 });
 after(() => fs.rmSync(dir, {recursive: true, force: true}));
 

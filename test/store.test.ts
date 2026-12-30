@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {test} from 'node:test';
 import {BEFORE, Backups} from '../src/main/backup.ts';
 import {Store} from '../src/main/store.ts';
+import {away, temporary} from './model.ts';
 
 test('what was replaced or deleted is gone from the file too', t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-store-'));
-  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const dir = temporary('kit-store-');
+  t.after(() => away(dir));
   const file = path.join(dir, 'kit.db');
   let store = new Store(file);
   store.set('key', 'plain:a-secret-key-of-someone');
@@ -37,8 +37,8 @@ test('the money of this month and its limit', t => {
 });
 
 test('a copy of everything but the keys, every day, and the way back', async t => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-store-'));
-  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const dir = temporary('kit-store-');
+  t.after(() => away(dir));
   const home = path.join(dir, 'home');
   const disk = path.join(dir, 'disk');
   for (const folder of ['files', 'claude/projects/-p']) fs.mkdirSync(path.join(home, folder), {recursive: true});

@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {after, before, test} from 'node:test';
 import type {News} from '../src/shared/types.ts';
 import {Terminals} from '../src/main/terminals.ts';
 import {Workspace} from '../src/main/workspace.ts';
+import {away, temporary, WINDOWS} from './model.ts';
 
 const work = new Workspace(process.env.PATH!);
 let dir: string;
 let shop: string;
+const ODD = WINDOWS ? 'b [x].txt' : 'b [x]*.txt'; // characters that mean something to git
 const git = (...args: string[]): string => execFileSync('git', ['-C', dir, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], {encoding: 'utf8'});
 const put = (file: string, text: string): void => {
   fs.mkdirSync(path.dirname(path.join(shop, file)), {recursive: true});
@@ -18,12 +19,12 @@ const put = (file: string, text: string): void => {
 };
 
 before(() => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'kit-work-')));
+  dir = temporary('kit-work-');
   shop = path.join(dir, 'shop'); // in a repository, not the whole of it
   put('cart.php', 'one\ntwo\n');
   put('ภาพ/สินค้า 1.txt', 'x\n');
 });
-after(() => fs.rmSync(dir, {recursive: true, force: true}));
+after(() => away(dir));
 
 test('files are listed, found, read and written, but none outside the project', async () => {
   fs.mkdirSync(path.join(shop, 'node_modules/lib'), {recursive: true});
@@ -68,16 +69,16 @@ test('git: what has changed, the difference, and a commit of only the chosen fil
   await work.commit(shop, first.changed.map(c => c.path), 'แรก "สุด"\n\nmore');
 
   put('cart.php', 'one\n2\n');
-  put('b [x]*.txt', 'b\n'); // characters that mean something to git
+  put(ODD, 'b\n');
   put('b [x]y.txt', 'b\n');
   fs.unlinkSync(path.join(shop, 'ภาพ/สินค้า 1.txt'));
   const now = (await work.state(shop))!;
-  assert.deepEqual(now.changed.map(c => `${c.what} ${c.path}`).sort(), ['changed cart.php', 'deleted ภาพ/สินค้า 1.txt', 'new b [x]*.txt', 'new b [x]y.txt'].sort());
+  assert.deepEqual(now.changed.map(c => `${c.what} ${c.path}`).sort(), ['changed cart.php', 'deleted ภาพ/สินค้า 1.txt', 'new ' + ODD, 'new b [x]y.txt'].sort());
   assert.equal(now.log[0].title, 'แรก "สุด"');
   assert.deepEqual(await work.diff(shop, {file: 'cart.php'}), ['@@ -1,2 +1,2 @@', ' one', '-two', '+2']);
 
   git('add', 'shop/cart.php'); // staged by the person, but not chosen
-  const id = await work.commit(shop, ['b [x]*.txt', 'ภาพ/สินค้า 1.txt'], 'two files');
+  const id = await work.commit(shop, [ODD, 'ภาพ/สินค้า 1.txt'], 'two files');
   assert.deepEqual((await work.state(shop))!.changed.map(c => c.path).sort(), ['b [x]y.txt', 'cart.php']);
   const shown = await work.diff(shop, {commit: id});
   assert.deepEqual(shown.filter(l => /^@@ shop/.test(l)).length, 2);
@@ -90,7 +91,7 @@ test('git: what has changed, the difference, and a commit of only the chosen fil
   await assert.rejects(work.diff(shop, {commit: '--output=x'}), /ไม่พบ commit/);
 });
 
-test('a terminal runs in the folder of the project, waits for the window, and ends', async () => {
+test('a terminal runs in the folder of the project, waits for the window, and ends', {skip: WINDOWS && 'the shell is another one'}, async () => {
   let out = '';
   let size = 0;
   let ended = '';
@@ -123,6 +124,25 @@ test('a terminal runs in the folder of the project, waits for the window, and en
   const reading = setInterval(() => terminals.shown(shop, 500_000), 5);
   await until(() => /\nthe-end/.test(out), 'it goes on');
   clearInterval(reading);
+  terminals.type(shop, 'exit\r');
+  await until(() => ended === shop, 'it ends');
+  terminals.close();
+});
+
+test('a terminal on Windows', {skip: !WINDOWS}, async () => {
+  let out = '';
+  let ended = '';
+  const terminals = new Terminals({PATH: process.env.PATH!, tell: (news: News) => {
+    if (news.type === 'terminal') out += news.data;
+    else if (news.type === 'terminalEnd') ended = news.project;
+  }});
+  const until = async (ready: () => unknown, what: string): Promise<void> => {
+    for (let i = 0; i < 600 && !ready(); i++) await new Promise(r => setTimeout(r, 25));
+    assert.ok(ready(), `${what}: ${out}`);
+  };
+  terminals.open(shop, 200, 24);
+  terminals.type(shop, 'echo "at $PWD $(6*7)"\r');
+  await until(() => out.includes(`at ${shop} 42`), 'it answers');
   terminals.type(shop, 'exit\r');
   await until(() => ended === shop, 'it ends');
   terminals.close();

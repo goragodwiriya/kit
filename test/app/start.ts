@@ -1,10 +1,9 @@
 /** Starts the real program with a stand-in for OpenRouter. Pictures of it go to $KIT_SHOTS when that is set */
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {_electron, type ElectronApplication, type Page} from 'playwright-core';
 import {DEFAULTS, Store} from '../../src/main/store.ts';
-import {fakeModel, type FakeModel} from '../model.ts';
+import {away, fakeModel, temporary, type FakeModel} from '../model.ts';
 
 export const root = path.join(import.meta.dirname, '../..');
 
@@ -27,7 +26,7 @@ export interface Started {
 
 /** hasKey: a key was given before. opened: a folder in the folder of the test that Kit is started with */
 export const start = async (hasKey: boolean, opened = ''): Promise<Started> => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-app-'));
+  const dir = temporary('kit-app-');
   if (opened) fs.mkdirSync(path.join(dir, opened));
   const folder = path.join(dir, 'shop');
   fs.mkdirSync(folder);
@@ -62,7 +61,7 @@ export const start = async (hasKey: boolean, opened = ''): Promise<Started> => {
     close: async () => {
       await app.close();
       model.close();
-      fs.rmSync(dir, {recursive: true, force: true});
+      away(dir);
     }
   };
 };

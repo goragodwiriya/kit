@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
-import os from 'node:os';
 import path from 'node:path';
 import type {AddressInfo} from 'node:net';
 import {after, before, test} from 'node:test';
@@ -9,6 +8,7 @@ import {Providers} from '../src/main/providers.ts';
 import {Meter, Relay} from '../src/main/relay.ts';
 import {Store} from '../src/main/store.ts';
 import {fromChat, plain, problem, toChat, together} from '../src/main/translate.ts';
+import {temporary} from './model.ts';
 
 type Answer = {status?: number; json?: unknown; lines?: unknown[]};
 let answer: (path: string, body: any, headers: http.IncomingHttpHeaders) => Answer;
@@ -35,7 +35,7 @@ before(async () => {
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-providers-'));
+  dir = temporary('kit-providers-');
   store = new Store(path.join(dir, 'kit.db'));
   const secrets = {get: (n: string) => keys[n] || '', set: async (n: string, v: string) => void (keys[n] = v)};
   providers = new Providers(store, secrets, {openrouter: url + '/or', ollama: url + '/ollama', deepseek: url + '/ds/anthropic', openai: url + '/oa'});

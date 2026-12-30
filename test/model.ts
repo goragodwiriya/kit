@@ -1,7 +1,16 @@
 /** A stand-in for OpenRouter: answers with what the test has written down, in the format of the Messages API */
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import type {AddressInfo} from 'node:net';
 import type {Route} from '../src/main/relay.ts';
+
+export const WINDOWS = process.platform === 'win32';
+/** A folder of its own. That for temporary files is in AppData on Windows, where Kit takes no project from */
+export const temporary = (name: string): string => fs.realpathSync.native(fs.mkdtempSync(path.join(WINDOWS ? os.homedir() : os.tmpdir(), name)));
+/** Windows lets nobody delete what a program that just ended still holds */
+export const away = (dir: string): void => fs.rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
 
 export type Block = {text: string} | {tool: string; input: Record<string, unknown>};
 /** How the relay reaches it as OpenRouter */

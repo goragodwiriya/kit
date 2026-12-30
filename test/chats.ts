@@ -1,6 +1,5 @@
 /** The engine as the program sets it up, with a made-up model, for the tests of the chats */
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {after, before} from 'node:test';
@@ -13,7 +12,7 @@ import {Relay} from '../src/main/relay.ts';
 import {Store} from '../src/main/store.ts';
 import type {Ask, Mode, News, Part, Reply} from '../src/shared/types.ts';
 import {webSearch} from '../src/main/websearch.ts';
-import {fakeModel, routeTo, type FakeModel, type Say} from './model.ts';
+import {away, fakeModel, routeTo, temporary, type FakeModel, type Say} from './model.ts';
 
 export let dir: string;
 export let model: FakeModel;
@@ -34,7 +33,7 @@ export let relay: Relay;
 let hear: (news: News) => void = () => {};
 
 before(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-test-'));
+  dir = temporary('kit-test-');
   model = await fakeModel(() => [{text: 'ok'}]);
   store = new Store(path.join(dir, 'kit.db'));
   relay = new Relay({route: routeTo(model.url), spent: (tag, usd, by) => chats.spent(tag, usd, by), mcp: (name, request, response) => servers.pass(name, request, response)});
@@ -52,7 +51,7 @@ after(async () => {
   relay.close();
   model.close();
   store.close();
-  fs.rmSync(dir, {recursive: true, force: true});
+  away(dir);
 });
 
 /** A project with one file */

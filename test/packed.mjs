@@ -5,14 +5,12 @@
  */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {_electron} from 'playwright-core';
-import {fakeModel} from './model.ts';
+import {away, fakeModel, temporary, WINDOWS} from './model.ts';
 
-const WINDOWS = process.platform === 'win32';
 const [program] = process.argv.slice(2);
-const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'kit-packed-')));
+const dir = temporary('kit-packed-');
 const folder = path.join(dir, 'ร้าน ของฉัน');
 fs.mkdirSync(folder);
 fs.writeFileSync(path.join(folder, 'index.html'), '<!DOCTYPE html><html lang="th"><meta charset="utf-8"><title>ร้าน</title><h1>ร้านค้า</h1><script>nothing()</script>');
@@ -116,7 +114,7 @@ try {
   }).catch(() => {});
   await app.close().catch(() => {});
   model.close();
-  fs.rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 500});
+  away(dir);
 }
 say(failed ? 'FAILED' : 'all of it works');
 process.exit(failed ? 1 : 0);

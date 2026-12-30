@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import type {AddressInfo} from 'node:net';
 import {test} from 'node:test';
@@ -8,7 +9,7 @@ import {draw} from '../src/main/drawing.ts';
 import {picturesIn, sweepFiles, withPictures} from '../src/main/engine/pictures.ts';
 import {Stock} from '../src/main/engine/stock.ts';
 import {chats, dir, model, once, project, set, store, talk} from './chats.ts';
-import {lastText, type Say} from './model.ts';
+import {away, lastText, type Say} from './model.ts';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FAAhKDveksOjmAAAAAElFTkSuQmCC', 'base64');
 const kept = (name: string): string => path.join(dir, 'home/files', name);
@@ -18,8 +19,8 @@ const steps = (...all: Awaited<ReturnType<Say>>[]): Say => () => all.shift() || 
 test('paths of pictures are found in the output of commands and in answers', () => {
   const text = `Screenshot: /tmp/kit-look/shop-1/2.png
 saved "my pictures/a b.jpg", out=b.webp and 'c d.gif'; not d.pngx nor e.txt (~/f.svg)`;
-  assert.deepEqual(picturesIn(text, '/p'), ['/tmp/kit-look/shop-1/2.png', '/p/my pictures/a b.jpg', '/p/b.webp', '/p/c d.gif', path.join(process.env.HOME!, 'f.svg')]);
-  assert.deepEqual(picturesIn('Screenshot: /tmp/kit-look/ร้าน ของฉัน-1/1.png\n            /tmp/kit-look/ร้าน ของฉัน-1/2.png\nContent:\n/a.png and /b.png', '/p'), ['/tmp/kit-look/ร้าน ของฉัน-1/1.png', '/tmp/kit-look/ร้าน ของฉัน-1/2.png', '/a.png', '/b.png']);
+  assert.deepEqual(picturesIn(text, '/p'), [...['/tmp/kit-look/shop-1/2.png', '/p/my pictures/a b.jpg', '/p/b.webp', '/p/c d.gif'].map(f => path.resolve(f)), path.join(os.homedir(), 'f.svg')]);
+  assert.deepEqual(picturesIn('Screenshot: /tmp/kit-look/ร้าน ของฉัน-1/1.png\n            /tmp/kit-look/ร้าน ของฉัน-1/2.png\nContent:\n/a.png and /b.png', '/p'), ['/tmp/kit-look/ร้าน ของฉัน-1/1.png', '/tmp/kit-look/ร้าน ของฉัน-1/2.png', '/a.png', '/b.png'].map(f => path.resolve(f)));
   const seen: string[] = [];
   const shown = withPictures('![หน้าแรก](/tmp/a%20b.png) ![x](https://example.com/x.png) ![no](missing.png) [link](/tmp/c.png)', file => {
     seen.push(file);
@@ -176,19 +177,19 @@ test('wrong on purpose', async ({page}) => { await page.goto('.'); await expect(
       [{tool: 'Bash', input: {command: 'kit-look . --click button', description: 'look'}}],
       [{tool: 'Bash', input: {command: 'kit-e2e', description: 'test'}}],
       [{tool: 'Bash', input: {command: 'kit-look long.html --whole --phone', description: 'whole page'}}],
-      [{tool: 'Bash', input: {command: 'python3 -m http.server 8931 --bind 127.0.0.1 >/dev/null 2>&1 & sleep 1; kit-look http://localhost:8931/own.html; kill %1', description: 'own server'}}]
+      ...(!chats.sandbox ? [] : [[{tool: 'Bash', input: {command: 'python3 -m http.server 8931 --bind 127.0.0.1 >/dev/null 2>&1 & sleep 1; kit-look http://localhost:8931/own.html; kill %1', description: 'own server'}}]])
     )});
     assert.equal(done.error, '');
     const [look, e2e, whole, own] = parts.map(p => p.out || '');
-    assert.equal(asks.length, 0, JSON.stringify(asks));
+    assert.equal(asks.length, chats.sandbox ? 0 : 3, JSON.stringify(asks));
     assert.match(look, /HTTP 200\) ร้าน[\s\S]+HTTP 404: .+broken\.js[\s\S]+nothing is not defined[\s\S]+button "2"/);
     assert.equal(parts[0].pictures?.length, 1, look);
     assert.match(e2e, /PASS counts[\s\S]+FAIL wrong on purpose[\s\S]+1 passed, 1 failed/);
     assert.equal(parts[1].pictures?.length, 2, e2e);
     assert.equal(parts[2].pictures?.length, 3, whole);
-    assert.match(own, /served inside/);
-    assert.equal(made, 4);
-    for (const p of [parts[0], parts[1]]) fs.rmSync(p.pictures![0].file!.split('/').slice(0, 4).join('/'), {recursive: true, force: true});
+    if (chats.sandbox) assert.match(own, /served inside/);
+    assert.equal(made, chats.sandbox ? 4 : 3);
+    for (const p of [parts[0], parts[1]]) away(/.*[\\/]kit-(look|e2e)[\\/][^\\/]+/.exec(p.pictures![0].file!)![0]);
 
     set.browser = async () => {
       throw new Error('The browser could not be downloaded: offline');
