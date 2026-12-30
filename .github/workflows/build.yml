@@ -90,6 +90,14 @@ jobs:
       - name: Use the installed program, with Git Bash
         run: node test/packed.mjs "$env:LOCALAPPDATA\Programs\kit\Kit.exe"
         env: {KIT_SHOTS: '${{ runner.temp }}\shots'}
+      - name: Use it on a computer without Git, with PowerShell
+        run: |
+          Rename-Item "C:\Program Files\Git" Git-away
+          node test/packed.mjs "$env:LOCALAPPDATA\Programs\kit\Kit.exe"
+          $code = $LASTEXITCODE
+          Rename-Item "C:\Program Files\Git-away" Git
+          exit $code
+        env: {KIT_SHELL: PowerShell}
       - if: always()
         uses: actions/upload-artifact@v7
         with: {name: shots-exe, path: '${{ runner.temp }}\shots'}

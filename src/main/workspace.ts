@@ -132,7 +132,7 @@ export class Workspace {
       } else if (kind) {
         const file = line.split(' ').slice(({'1': 8, u: 10} as Record<string, number>)[kind] ?? 1).join(' ');
         const what: Changed['what'] = kind === 'u' ? 'conflict' : kind === '?' || second.includes('A') ? 'new' : second.includes('D') ? 'deleted' : 'changed';
-        git.changed.push({path: path.relative(project, path.join(root, file)), what});
+        git.changed.push({path: path.relative(project, path.join(root, file)).replaceAll(path.sep, '/'), what});
       }
     }
     git.more = Math.max(0, git.changed.length - MAX_CHANGED);

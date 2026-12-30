@@ -7,7 +7,7 @@ import {claudeServers, words} from '../src/main/engine/servers.ts';
 import {KEPT} from '../src/shared/types.ts';
 import {chats, model, once, project, relay, secret, servers, set, store, talk} from './chats.ts';
 import {fakeLogin} from './mcplogin.ts';
-import {lastText, type Say} from './model.ts';
+import {lastText, type Say, WINDOWS} from './model.ts';
 import {docx} from './office.ts';
 
 test('a chat remembers, costs money, and its last question can be asked again or taken back', async () => {
@@ -243,7 +243,8 @@ test('a project: it asks back, and a plan is approved before anything changes', 
   assert.match(lastText(model.requests.at(-1)), /Blue/);
 
   const file = path.join(folder, 'planned.txt');
-  const notes = (request: any) => /[^\s"\\`]+\/claude\/plans\/[\w-]+\.md/.exec(JSON.stringify(request))![0]; // where Claude Code wants the plan
+  // Where Claude Code wants the plan
+  const notes = (request: any) => JSON.parse(`"${(WINDOWS ? /[A-Z]:(?:\\\\[^\\"\s`]+)*\\\\claude\\\\plans\\\\[\w-]+\.md/ : /[^\s"\\`]+\/claude\/plans\/[\w-]+\.md/).exec(JSON.stringify(request))![0]}"`);
   const steps: Say[] = [
     request => [{tool: 'Write', input: {file_path: notes(request), content: '# Write the file'}}],
     () => [{tool: 'ExitPlanMode', input: {}}],

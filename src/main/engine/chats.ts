@@ -45,6 +45,8 @@ const WINDOWS = process.platform === 'win32';
 /** What a program needs there to work at all */
 const WINDOWS_NAMES = ['SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'USERNAME', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE',
   'CLAUDE_CODE_GIT_BASH_PATH', 'CLAUDE_CODE_USE_POWERSHELL_TOOL'];
+/** Where kit-look and kit-e2e put their pictures. The AI opens them without asking, also where there is no sandbox */
+const SHOTS = ['kit-look', 'kit-e2e'].map(tool => path.join(WINDOWS ? resolve(os.tmpdir()) : '/tmp', tool));
 /** A file as the rules of Claude Code write it */
 const ruleFile = (file: string): string => (WINDOWS ? '//' + file.replace(/^([A-Za-z]):/, (_, drive: string) => drive.toLowerCase()).replaceAll('\\', '/') : '/' + file);
 const PROJECT_TOOLS = ['Task', 'AskUserQuestion', 'Bash', ...(WINDOWS ? ['PowerShell'] : []), 'Edit', 'EnterPlanMode', 'ExitPlanMode', 'Glob', 'Grep', 'NotebookEdit', 'Read', 'Skill', 'ToolSearch', 'WebFetch', 'Write'];
@@ -285,7 +287,7 @@ export class Chats {
         permissions: {
           // What a command may read in the sandbox may be read with the other tools too.
           // Approved for this chat before: Claude Code itself forgets that when a turn ends
-          allow: [...(inSandbox || mode === 'read' ? ['Read(//**)'] : []), ...memory.rules.map(ruleText)],
+          allow: [...(inSandbox || mode === 'read' ? ['Read(//**)'] : SHOTS.map(f => `Read(${ruleFile(f)}/**)`)), ...memory.rules.map(ruleText)],
           deny: [...SECRET_FILES.map(f => '//' + f), ...PRIVATE_FILES, ...database.map(ruleFile)].flatMap(f => [`Read(${f})`, `Edit(${f})`])
         },
         disableAutoMode: 'disable',
@@ -405,7 +407,7 @@ class Chat {
   /** Whether a file is in the folder of the project, also when a link leads out of it */
   private owns(file: unknown): boolean {
     try {
-      return within(fs.realpathSync(this.folder), resolve(path.resolve(this.folder, String(file))));
+      return within(resolve(this.folder), resolve(path.resolve(this.folder, String(file))));
     } catch {
       return false;
     }
@@ -415,12 +417,12 @@ class Chat {
   mayRead(file: string): boolean {
     let real: string;
     try {
-      real = fs.realpathSync(file);
+      real = fs.realpathSync.native(file);
     } catch {
       return true; // it is not there, which the tool says itself
     }
     const closed = [this.owner.o.home, ...PRIVATE_FILES.map(f => path.join(os.homedir(), f.replace(/^~\/|\/\*\*$/g, '')))];
-    return !closed.some(p => within(p, real)) && (!this.row.project || this.owner.sandbox || this.owns(real));
+    return !closed.some(p => within(p, real)) && (!this.row.project || this.owner.sandbox || this.owns(real) || SHOTS.some(p => within(resolve(p), real)));
   }
 
   /** Whether a picture may be shown or changed: also one that came with this program or is kept for a chat */

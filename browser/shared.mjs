@@ -22,7 +22,7 @@ export const proxy = () => {
 };
 
 /** A folder for the pictures of this project: outside of it, so that nobody commits or uploads them */
-export const pictures = tool => path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', tool, `${path.basename(process.cwd())}-${createHash('sha256').update(process.cwd()).digest('hex').slice(0, 8)}`);
+export const pictures = tool => path.join(process.platform === 'win32' ? fs.realpathSync.native(os.tmpdir()) : '/tmp', tool, `${path.basename(process.cwd())}-${createHash('sha256').update(process.cwd()).digest('hex').slice(0, 8)}`);
 
 const short = text => String(text).replace(/\s+/g, ' ').slice(0, 300);
 /** Collects what goes wrong in a page without anybody seeing it */

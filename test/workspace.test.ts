@@ -24,7 +24,10 @@ before(() => {
   put('cart.php', 'one\ntwo\n');
   put('ภาพ/สินค้า 1.txt', 'x\n');
 });
-after(() => away(dir));
+after(() => {
+  away(dir);
+  if (WINDOWS) setTimeout(() => process.exit(), 2000).unref(); // a terminal that has ended keeps the program there; Kit itself quits
+});
 
 test('files are listed, found, read and written, but none outside the project', async () => {
   fs.mkdirSync(path.join(shop, 'node_modules/lib'), {recursive: true});

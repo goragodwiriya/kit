@@ -42,7 +42,8 @@ export const keepPicture = (home: string, file: string, since = 0): string | nul
 export const picturesIn = (text: string, folder: string): string[] => {
   const lines = [...text.matchAll(AS_LINE)].map(m => m[1]);
   const others = [...text.replace(AS_LINE, '').matchAll(IN_TEXT)].map(m => (m[1] ?? m[2] ?? m[3]).replace(/^~(?=\/)/, os.homedir()));
-  return [...new Set([...lines, ...others].map(file => path.resolve(folder, file)))];
+  const there = (file: string): string => (process.platform === 'win32' ? file.replace(/^\/([a-z])(?=\/)/i, '$1:') : file); // Git Bash writes /c/Users
+  return [...new Set([...lines, ...others].map(file => path.resolve(folder, there(file))))];
 };
 
 /** Pictures of this computer that an answer shows, as copies that the window can open. keep gives the name of the copy, or null */

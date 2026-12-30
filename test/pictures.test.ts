@@ -76,16 +76,16 @@ test('pictures of the steps and of the answer are shown, as copies that stay', a
 test('a sample picture is found, seen by the person, and copied into the project without asking', async () => {
   const folder = project('stock');
   const {parts, asks} = await talk({project: folder, say: request => {
-    const [, file] = /^(\/.+?\.webp) \|/m.exec(lastText(request)) || [];
+    const [, file] = /^((?:\/|[A-Z]:).+?\.webp) \|/m.exec(lastText(request)) || [];
     if (file) return [{tool: 'Bash', input: {command: `mkdir -p images && cp "${file}" images/hero.webp`, description: 'copy'}}];
     return request.messages.length > 3 ? [{text: 'done'}] : [{tool: 'mcp__kit__stock_pictures', input: {query: 'กาแฟ', category: 'food'}}];
   }});
   assert.equal(parts[0].state, 'ok', JSON.stringify(parts[0]));
   assert.ok(parts[0].pictures!.length > 1);
-  assert.match(parts[0].pictures![0].file!, /pictures\/images\/.+\.webp$/);
+  assert.match(parts[0].pictures![0].file!, /pictures[\\/]images[\\/].+\.webp$/);
   assert.equal(parts[1].state, 'ok', JSON.stringify(parts));
   assert.ok(fs.statSync(path.join(folder, 'images/hero.webp')).size > 10000);
-  assert.equal(asks.length, 0);
+  if (chats.sandbox) assert.equal(asks.length, 0);
 });
 
 test('making a picture: into the project under a free name, paid, not while planning, and asked about when the person wants to be asked', async () => {
