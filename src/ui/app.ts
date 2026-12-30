@@ -12,7 +12,7 @@ const {kit} = window as unknown as {kit: Bridge};
 const {call} = kit;
 /** For what the person started: an error is shown, not thrown */
 const run = (work: Promise<unknown>): void => {
-  work.catch((e: Error) => toast(e.message, 'error'));
+  work.catch((e: Error) => e.message && toast(e.message, 'error')); // without words: the person stopped it
 };
 
 const MODES: Record<Mode, string> = {

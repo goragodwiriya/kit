@@ -174,9 +174,14 @@ export class Chats {
   }
 
   /** Starts the MCP servers to see which of them work and what they can do */
-  checkServers(): Promise<ServerState[]> {
+  async checkServers(): Promise<ServerState[]> {
     const {o} = this;
-    return o.servers.check(o.query, {cwd: path.join(o.home, 'talk'), tools: [], strictMcpConfig: true, settings: {disableAutoMode: 'disable'}, env: this.environment('none')});
+    const password = o.relay.open('');
+    try {
+      return await o.servers.check(o.query, {cwd: path.join(o.home, 'talk'), tools: [], strictMcpConfig: true, settings: {disableAutoMode: 'disable'}, env: this.environment('none')}, {url: o.relay.url, password});
+    } finally {
+      o.relay.shut(password);
+    }
   }
 
   private environment(password: string): Record<string, string | undefined> {
@@ -194,7 +199,7 @@ export class Chats {
     };
   }
 
-  options(chat: Chat, password: string): Options {
+  async options(chat: Chat, password: string): Promise<Options> {
     const {o, sandbox} = this;
     const {project, mode, model} = chat.row;
     const {memory, folder} = chat;
@@ -237,7 +242,7 @@ export class Chats {
       },
       settingsDelivery: 'initialize',
       tools: TOOLS[mode] || PROJECT_TOOLS,
-      mcpServers: {...(mode === 'chat' ? {} : o.servers.configs()), ...own},
+      mcpServers: {...(mode === 'chat' ? {} : await o.servers.configs({url: o.relay.url, password})), ...own},
       strictMcpConfig: true,
       includePartialMessages: true,
       enableFileCheckpointing: !!project,
@@ -440,10 +445,11 @@ class Chat {
     let result: Extract<SDKMessage, {type: 'result'}> | null = null;
     const text = {part: -1};
     try {
+      const options = await owner.options(this, password);
       live = owner.o.query({
         prompt: prompt(),
         options: {
-          ...owner.options(this, password),
+          ...options,
           abortController: this.abort,
           stderr: data => {
             stderr = (stderr + data).slice(-2000);

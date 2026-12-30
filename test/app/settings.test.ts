@@ -5,6 +5,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {after, before, test} from 'node:test';
 import {readDocument} from '../../src/main/documents.ts';
+import {fakeLogin} from '../mcplogin.ts';
 import {docx, xlsx} from '../office.ts';
 import {root, start, type Started} from './start.ts';
 
@@ -149,4 +150,44 @@ test('settings: another provider, MCP servers, tools, costs', async () => {
   await page.click('#model');
   await page.click('#models [data-id="test/model"] .pick');
   assert.deepEqual(wrong, []);
+});
+
+test('an MCP server to sign in to: in the browser, stopped, and with a client id of ones own', async () => {
+  const cloud = await fakeLogin();
+  try {
+    // The person's browser: it only comes back when they allowed it
+    const browser = (allows: boolean): Promise<void> => app.evaluate(({shell}, yes) => {
+      shell.openExternal = async url => void (yes && await fetch(url));
+    }, allows);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+,');
+    await page.click('[data-section=mcp]');
+    await page.click('.card[data-name=""] summary');
+    await page.fill('.card[data-name=""] [name=what]', JSON.stringify({mcpServers: {cloud: {type: 'http', url: cloud.url + '/mcp'}}}));
+    await page.click('.card[data-name=""] .is-main');
+    const card = '.card[data-name=cloud]';
+    await page.waitForSelector(`${card} summary :text("ต้องเข้าสู่ระบบ")`, {timeout: 30000});
+    await page.click(card + ' summary');
+    await browser(false);
+    await page.click(card + ' [data-do=login]');
+    await page.waitForSelector(card + ' [data-do=cancel]');
+    await shot('17-login');
+    await page.click(card + ' [data-do=cancel]');
+    await page.waitForSelector(card + ' [data-do=login]');
+    await browser(true);
+    await page.click(card + ' [data-do=login]');
+    await page.waitForSelector(card + ' summary .is-good', {timeout: 30000});
+    await shot('18-signed-in');
+    cloud.closed = true;
+    await page.click(card + ' [data-do=logout]');
+    await page.click(card + ' [data-do=login]', {timeout: 30000});
+    await page.waitForSelector(card + ' [name=client_id]');
+    await shot('19-by-hand');
+    await page.fill(card + ' [name=client_id]', 'by-hand');
+    await page.click(card + ' [data-do=login]');
+    await page.waitForSelector(card + ' summary .is-good', {timeout: 30000});
+    assert.deepEqual(wrong, []);
+  } finally {
+    cloud.close();
+  }
 });

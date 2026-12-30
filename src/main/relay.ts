@@ -56,6 +56,8 @@ interface Usage {
 export interface RelayOptions {
   /** @throws Error with a text for the person */
   route: (model: string) => Route;
+  /** Passes a request on to an MCP server that the person signed in to */
+  mcp?: (server: string, request: http.IncomingMessage, response: http.ServerResponse) => Promise<void>;
   /** cost in USD of one request made with a password that open() gave for `tag` */
   spent: (tag: string, usd: number, model: string) => void;
 }
@@ -120,6 +122,9 @@ export class Relay {
       return fail(response, 401, 'Not allowed');
     }
     const url = new URL(request.url || '/', 'http://relay');
+    const [, server] = /^\/mcp\/([^/]+)$/.exec(url.pathname) || [];
+    if (server && this.o.mcp) return this.o.mcp(decodeURIComponent(server), request, response);
+    if (!tag) return fail(response, 401, 'Not allowed'); // looks at MCP servers only
     if (request.method !== 'POST' || !PATHS.has(url.pathname)) {
       return fail(response, 404, 'Not found');
     }

@@ -11,6 +11,7 @@ import type {About, Action, Actions, Attachment, News, State} from '../shared/ty
 import {MAX_PICTURES, convert, hasOffice, isDocument, pictureType, readDocument, readText} from './documents.ts';
 import {Chats} from './engine/chats.ts';
 import {Refused, look, resolve} from './engine/projects.ts';
+import {Logins} from './engine/logins.ts';
 import {Servers} from './engine/servers.ts';
 import {pdfText} from './pdftext.ts';
 import {PROVIDER_IDS, Providers} from './providers.ts';
@@ -59,10 +60,10 @@ const start = async (): Promise<void> => {
   const store = new Store(path.join(home, 'kit.db'));
   fs.chmodSync(path.join(home, 'kit.db'), 0o600);
   const secrets = new Secrets(store);
-  await secrets.load([...PROVIDER_IDS, ...Providers.ownIds(store), 'mcp']);
+  await secrets.load([...PROVIDER_IDS, ...Providers.ownIds(store), 'mcp', 'mcp-login']);
   const providers = new Providers(store, secrets, {openrouter: process.env.KIT_UPSTREAM, ollama: process.env.KIT_OLLAMA});
-  const servers = new Servers(secrets, () => store.settings());
-  const relay = new Relay({route: model => providers.route(model), spent: (tag, usd, model) => chats.spent(tag, usd, model)});
+  const servers = new Servers(secrets, () => store.settings(), new Logins(secrets, url => openWeb(url)));
+  const relay = new Relay({route: model => providers.route(model), spent: (tag, usd, model) => chats.spent(tag, usd, model), mcp: (name, request, response) => servers.pass(name, request, response)});
   await relay.start();
   const PATH = await shellPath();
   const chats = new Chats({
@@ -284,6 +285,13 @@ const start = async (): Promise<void> => {
     saveServer: async body => (await servers.save(body), null),
     removeServer: async ({name}) => (await servers.remove(name), null),
     checkServers: () => chats.checkServers(),
+    loginServer: async ({name, client}) => {
+      const hand = await servers.login(name, client);
+      if (!hand) window?.show(); // the browser is before it now
+      return hand;
+    },
+    cancelLogin: () => (servers.logins.cancel(), null),
+    logoutServer: async ({name}) => (await servers.logins.logout(name), null),
     costs: () => store.costs(),
     about,
     attach: ({title, data, pictures}) => attach(title, Buffer.from(data), pictures),

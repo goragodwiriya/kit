@@ -1448,6 +1448,9 @@ dialog.is-settings {
 .card > :is(form, div) {
   padding: .2rem .8rem .8rem;
 }
+.card .row {
+  padding-inline: 0;
+}
 :is(.card > summary span, .helpers .is-good svg).is-good, .helpers .is-good svg {
   color: var(--good);
 }

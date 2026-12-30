@@ -49,7 +49,7 @@ const WAIT_MS = 15000;
 const NO_CHAT = /embed|whisper|tts|audio|realtime|transcri|speech|image|imagen|dall-e|sora|veo|lyria|moderation|rerank|ocr|guard|aqa|babbage|davinci/i;
 /** OpenAI has these only in a third API */
 const NO_CHAT_OPENAI = /codex|-pro\b|deep-research/i;
-const NETWORK_OF_ONES_OWN = /^(localhost|\[::1\]|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|\.(local|test|lan|internal)$/;
+export const NETWORK_OF_ONES_OWN = /^(localhost|\[::1\]|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)|\.(local|test|lan|internal)$/;
 
 export const splitId = (id: string): [provider: string, model: string] => {
   const at = id.indexOf('::');

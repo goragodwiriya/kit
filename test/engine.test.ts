@@ -7,12 +7,14 @@ import {after, before, test} from 'node:test';
 import {query} from '@anthropic-ai/claude-agent-sdk';
 import {structuredPatch} from 'diff';
 import {Chats} from '../src/main/engine/chats.ts';
+import {Logins} from '../src/main/engine/logins.ts';
 import {Servers, claudeServers, words} from '../src/main/engine/servers.ts';
 import {Relay} from '../src/main/relay.ts';
 import {Store} from '../src/main/store.ts';
 import {KEPT, type Ask, type Mode, type News, type Part, type Reply} from '../src/shared/types.ts';
 import {webSearch} from '../src/main/websearch.ts';
 import {docx} from './office.ts';
+import {fakeLogin} from './mcplogin.ts';
 import {fakeModel, lastText, routeTo, type FakeModel, type Say} from './model.ts';
 
 let dir: string;
@@ -21,16 +23,18 @@ let relay: Relay;
 let store: Store;
 let chats: Chats;
 let servers: Servers;
-let secret = '';
+const secret: Record<string, string> = {};
+let browse: (url: string) => void = () => {};
 let hear: (news: News) => void = () => {};
 
 before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-test-'));
   model = await fakeModel(() => [{text: 'ok'}]);
   store = new Store(path.join(dir, 'kit.db'));
-  relay = new Relay({route: routeTo(model.url), spent: (tag, usd, by) => chats.spent(tag, usd, by)});
+  relay = new Relay({route: routeTo(model.url), spent: (tag, usd, by) => chats.spent(tag, usd, by), mcp: (name, request, response) => servers.pass(name, request, response)});
   await relay.start();
-  servers = new Servers({get: () => secret, set: async (_, value) => void (secret = value)}, () => store.settings());
+  const secrets = {get: (name: string) => secret[name] || '', set: async (name: string, value: string) => void (secret[name] = value)};
+  servers = new Servers(secrets, () => store.settings(), new Logins(secrets, url => browse(url)));
   chats = new Chats({
     home: path.join(dir, 'home'), store, relay, servers, query, structuredPatch, tell: news => hear(news), about: () => ({window: 200000, images: true, tools: true}),
     search: () => (text, spent) => webSearch(text, {url: model.url, headers: {}, spent})
@@ -158,7 +162,7 @@ test('MCP servers: kept encrypted, checked, asked about before they change somet
   const shown = servers.list().find(s => s.name === 'notes')!;
   assert.deepEqual([shown.secrets, shown.from, shown.on], [`TOKEN=${KEPT}`, 'kit', true]);
   await servers.save({...shown, was: 'notes'});
-  assert.equal(JSON.parse(secret).notes.env.TOKEN, 'abc');
+  assert.equal(JSON.parse(secret.mcp).notes.env.TOKEN, 'abc');
   const [state] = (await chats.checkServers()).filter(s => s.name === 'notes');
   assert.deepEqual([state.state, state.tools.map(t => [t.name, t.reads])], ['connected', [['look', true], ['write', false]]]);
 
@@ -175,9 +179,81 @@ test('MCP servers: kept encrypted, checked, asked about before they change somet
   assert.equal(trusted.asks.length, 0);
   assert.match(JSON.stringify(model.requests.at(-1)), /written/);
   store.saveSettings({mcpOff: [...mcpOff, 'notes']});
-  assert.deepEqual(servers.configs(), {});
+  assert.deepEqual(await servers.configs({url: '', password: ''}), {});
   await servers.remove('notes');
   assert.deepEqual(words(`npx -y "a b" --x='c d' e`), ['npx', '-y', 'a b', '--x=c d', 'e']);
+});
+
+test('an MCP server that wants the person to sign in: the browser, tokens that are renewed, and signing out', async () => {
+  const cloud = await fakeLogin();
+  try {
+    const url = cloud.url + '/mcp';
+    store.saveSettings({mcpOff: Object.keys(claudeServers()), mcpTrust: []});
+    await servers.save({was: '', name: 'cloud', type: 'http', what: url, secrets: ''});
+    const state = async () => (await chats.checkServers()).find(s => s.name === 'cloud')!;
+    const before = await state();
+    assert.deepEqual([before.state, before.tools], ['needs-auth', []]);
+
+    cloud.deny = true;
+    browse = cloud.browse;
+    await assert.rejects(servers.login('cloud'), /access_denied/);
+    cloud.deny = false;
+    const waits = servers.login('cloud');
+    browse = () => servers.logins.cancel();
+    await assert.rejects(waits, {message: ''});
+    // A page that only guesses gets nothing
+    browse = async to => {
+      assert.equal((await fetch('http://127.0.0.1:41589/callback?code=x&state=y')).status, 400);
+      cloud.browse(to);
+    };
+    assert.equal(await servers.login('cloud'), null);
+    assert.equal(servers.list().find(s => s.name === 'cloud')!.login, true);
+    const after = await state();
+    assert.deepEqual([after.state, after.tools.map(t => t.name)], ['connected', ['look']]);
+
+    // The server forgets the token in the middle: it is renewed, once, and neither is ever seen by Claude Code
+    cloud.access.clear();
+    cloud.seen.length = 0;
+    const steps = [[{tool: 'ToolSearch', input: {query: 'select:mcp__cloud__look'}}], [{tool: 'mcp__cloud__look', input: {}}], [{text: 'done'}]];
+    const {asks} = await talk({mode: 'read', say: () => steps.shift() as any});
+    assert.equal(asks.length, 0);
+    assert.match(JSON.stringify(model.requests.at(-1)), /seen in the cloud/);
+    assert.equal(cloud.seen.filter(s => s === 'POST /token').length, 1);
+    assert.doesNotMatch(JSON.stringify(await servers.configs({url: relay.url, password: 'p'})), /access-|refresh-/);
+
+    // Tokens go to no other address
+    const shown = servers.list().find(s => s.name === 'cloud')!;
+    await servers.save({...shown, was: 'cloud', name: 'other', what: cloud.url + '/else'});
+    assert.equal(servers.list().find(s => s.name === 'other')!.login, false);
+    await servers.save({...shown, was: 'other', name: 'cloud'});
+    assert.equal(servers.list().find(s => s.name === 'cloud')!.login, true);
+
+    // Several requests at once use a refresh token only once
+    const old = [...cloud.access].at(-1)!;
+    cloud.access.clear();
+    const fresh = await Promise.all([1, 2, 3].map(() => servers.logins.token('cloud', url, old)));
+    assert.equal(new Set(fresh).size, 1);
+    assert.ok(cloud.access.has(fresh[0]));
+    await servers.logins.logout('cloud');
+    assert.equal(cloud.refresh.size, 0);
+    assert.doesNotMatch(secret['mcp-login'], /access-|refresh-/);
+
+    // A service where Kit has to be registered by hand
+    cloud.closed = true;
+    browse = cloud.browse;
+    assert.equal((await servers.login('cloud'))!.redirect, 'http://127.0.0.1:41589/callback');
+    assert.equal(await servers.login('cloud', {id: 'by-hand', secret: ''}), null);
+    // It ended for good: the person has to sign in again
+    cloud.access.clear();
+    cloud.refresh.clear();
+    assert.equal(await servers.logins.token('cloud', url, JSON.parse(secret['mcp-login']).cloud.tokens.access_token), '');
+    assert.equal((await state()).state, 'needs-auth');
+    await servers.remove('cloud');
+    assert.equal(secret['mcp-login'], '{}');
+  } finally {
+    cloud.close();
+    browse = () => {};
+  }
 });
 
 test('a project: edits are made, shown as a diff and can be taken back', async () => {

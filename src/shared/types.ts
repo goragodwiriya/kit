@@ -178,6 +178,8 @@ export interface Server {
   on: boolean;
   /** Its tools may be used without asking, also those that change something */
   trusted: boolean;
+  /** The person signed in to it */
+  login: boolean;
 }
 export const KEPT = '••••••••';
 
@@ -319,6 +321,13 @@ export interface Actions {
   /** was: its name before, '' for a new one */
   saveServer: [Pick<Server, 'name' | 'type' | 'what' | 'secrets'> & {was: string}, null];
   removeServer: [{name: string}, null];
+  /**
+   * Opens the browser and waits until the person allowed it. Not null: the service wants Kit to be
+   * registered by hand first, with this address, and gives a client id for it
+   */
+  loginServer: [{name: string; client?: {id: string; secret: string}}, {redirect: string; why: string} | null];
+  cancelLogin: [null, null];
+  logoutServer: [{name: string}, null];
   /** Starts the MCP servers and asks for their tools */
   checkServers: [null, ServerState[]];
   costs: [null, Costs];

@@ -1,18 +1,28 @@
 /**
  * MCP servers: those the person has set up for Claude Code (~/.claude.json, read again for every
- * answer), and those added here, which are kept encrypted because they hold tokens.
+ * answer), and those added here, which are kept encrypted because they hold tokens. Those that
+ * want the person to sign in are reached through the relay (logins.ts).
  */
 import fs from 'node:fs';
+import type http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import type {McpServerConfig, McpServerStatus, Options, Query, query as Ask} from '@anthropic-ai/claude-agent-sdk';
 import {KEPT, type Server, type ServerState, type Settings} from '../../shared/types.ts';
+import type {Client, Logins} from './logins.ts';
+import {NETWORK_OF_ONES_OWN} from '../providers.ts';
 import {Refused} from './projects.ts';
 
 type Config = McpServerConfig & {type?: string; command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string>};
 const CHECK_MS = 25000;
 /** Name of the tools that Kit itself brings */
 export const OWN = 'kit';
+
+/** Where Claude Code finds the relay for one answer */
+export interface Way {
+  url: string;
+  password: string;
+}
 
 export const claudeServers = (): Record<string, Config> => {
   try {
@@ -35,20 +45,51 @@ const pairs = (text: string, old: Record<string, string> = {}): Record<string, s
 export class Servers {
   private readonly secrets: {get(name: string): string; set(name: string, value: string): Promise<void>};
   private readonly settings: () => Settings;
+  readonly logins: Logins;
 
-  constructor(secrets: Servers['secrets'], settings: () => Settings) {
+  constructor(secrets: Servers['secrets'], settings: () => Settings, logins: Logins) {
     this.secrets = secrets;
     this.settings = settings;
+    this.logins = logins;
   }
 
   private own(): Record<string, Config> {
     return JSON.parse(this.secrets.get('mcp') || '{}');
   }
 
-  /** For Claude Code: those that are switched on */
-  configs(): Record<string, McpServerConfig> {
+  /** Those that are switched on */
+  private active(): [string, Config][] {
     const {mcpOff} = this.settings();
-    return Object.fromEntries(Object.entries({...claudeServers(), ...this.own()}).filter(([name]) => name !== OWN && !mcpOff.includes(name)));
+    return Object.entries({...claudeServers(), ...this.own()}).filter(([name]) => name !== OWN && !mcpOff.includes(name));
+  }
+
+  /** For Claude Code */
+  async configs(way: Way): Promise<Record<string, McpServerConfig>> {
+    return Object.fromEntries(await Promise.all(this.active().map(async ([name, c]): Promise<[string, McpServerConfig]> => {
+      if (!c.url || !this.logins.has(name, c.url)) return [name, c];
+      if (c.type === 'sse') { // it tells its own address for the requests, so they cannot go through the relay
+        return [name, {...c, headers: {...c.headers, Authorization: `Bearer ${await this.logins.token(name, c.url)}`}} as McpServerConfig];
+      }
+      return [name, {...c, url: `${way.url}/mcp/${encodeURIComponent(name)}`, headers: {Authorization: `Bearer ${way.password}`}} as McpServerConfig];
+    })));
+  }
+
+  /** A request of Claude Code to a server that the person signed in to */
+  async pass(name: string, request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
+    const [, c] = this.active().find(([n]) => n === name) || [];
+    if (!c?.url || !this.logins.has(name, c.url)) {
+      response.writeHead(401).end();
+      return;
+    }
+    await this.logins.pass(name, c.url, c.headers || {}, request, response);
+  }
+
+  login(name: string, client?: Client): ReturnType<Logins['login']> {
+    const c = {...claudeServers(), ...this.own()}[name];
+    if (!c?.url) throw new Refused('เซิร์ฟเวอร์นี้ไม่มีการเข้าสู่ระบบ');
+    const {protocol, hostname} = new URL(c.url);
+    if (protocol === 'http:' && !NETWORK_OF_ONES_OWN.test(hostname)) throw new Refused('ที่อยู่ต้องขึ้นต้นด้วย https:// จึงจะเข้าสู่ระบบได้');
+    return this.logins.login(name, c.url, c.headers || {}, client);
   }
 
   list(): Server[] {
@@ -62,7 +103,8 @@ export class Servers {
       what: c.url ? (name in own ? c.url : URL.parse(c.url)?.host || '') : name in own ? line([c.command!, ...c.args || []]) : path.basename(c.command || ''),
       secrets: name in own ? Object.keys((c.url ? c.headers : c.env) || {}).map(k => `${k}=${KEPT}`).join('\n') : '',
       on: !mcpOff.includes(name),
-      trusted: mcpTrust.includes(name)
+      trusted: mcpTrust.includes(name),
+      login: !!c.url && this.logins.has(name, c.url)
     }));
   }
 
@@ -81,22 +123,25 @@ export class Servers {
     }
     if (was && was !== name) delete servers[was];
     await this.secrets.set('mcp', JSON.stringify(servers));
+    if (was) await this.logins.rename(was, name);
   }
 
   async remove(name: string): Promise<void> {
     const servers = this.own();
     delete servers[name];
     await this.secrets.set('mcp', JSON.stringify(servers));
+    await this.logins.logout(name);
   }
 
   /** Starts them as for an answer, but asks no model, so it costs nothing */
-  async check(query: typeof Ask, options: Options): Promise<ServerState[]> {
+  async check(query: typeof Ask, options: Options, way: Way): Promise<ServerState[]> {
     const {promise: finished, resolve: finish} = Promise.withResolvers<void>();
+    const mcpServers = await this.configs(way);
     const live: Query = query({
       prompt: (async function* () {
         await finished;
       })(),
-      options: {...options, mcpServers: this.configs(), settingSources: []}
+      options: {...options, mcpServers, settingSources: []}
     });
     try {
       const end = Date.now() + CHECK_MS;

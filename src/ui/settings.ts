@@ -115,6 +115,36 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
 
   // ---- MCP ---------------------------------------------------------------------
   let states: ServerState[] = [];
+  /** The server whose page is open in the browser now */
+  let waiting = '';
+  /** Services where Kit has to be registered by hand, with the address to come back to */
+  const hands = new Map<string, string>();
+  const signIn = (s: Server, state?: ServerState): string => {
+    const hand = hands.get(s.name);
+    if (waiting === s.name) return '<div class="row"><span class="grow">รอคุณอนุญาตในเบราว์เซอร์…</span><button type="button" class="btn" data-do="cancel">ยกเลิก</button></div>';
+    if (s.login && state?.state !== 'needs-auth') return '<div class="row"><span class="grow">เข้าสู่ระบบแล้ว token เก็บแบบเข้ารหัสในเครื่องนี้ และไม่ถูกส่งให้ AI</span><button type="button" class="btn" data-do="logout">ออกจากระบบ</button></div>';
+    if (state?.state !== 'needs-auth') return '';
+    return (hand ? `<p>บริการนี้ไม่ให้ Kit ลงทะเบียนเอง สร้าง OAuth app ในหน้าตั้งค่าของบริการ ใส่ที่อยู่กลับ (redirect หรือ callback URL) เป็น <code>${esc(hand)}</code> แล้วนำค่ามาใส่ที่นี่</p>`
+      + '<label>Client ID<input name="client_id" autocomplete="off"></label><label>Client secret (ถ้าบริการให้มา)<input name="client_secret" type="password" autocomplete="off"></label>' : '')
+      + `<div class="row"><span class="grow">${hand ? '' : 'เปิดเบราว์เซอร์ให้คุณอนุญาต แล้วกลับมาที่นี่เอง'}</span><button type="button" class="btn is-main" data-do="login">เข้าสู่ระบบ</button></div>`;
+  };
+  const login = async (name: string, client?: {id: string; secret: string}): Promise<void> => {
+    waiting = name;
+    await mcp(false);
+    try {
+      const hand = await call('loginServer', {name, client});
+      if (hand) hands.set(name, hand.redirect);
+      else {
+        hands.delete(name);
+        states = states.filter(s => s.name !== name);
+        toast(`เข้าสู่ระบบ ${name} แล้ว`);
+      }
+    } finally {
+      if (waiting === name) waiting = '';
+      if (still('mcp')) await mcp();
+    }
+    if (!hands.has(name)) await checkAll();
+  };
   const serverForm = (s?: Server): string => `<form data-was="${esc(s?.name)}"><label>ชื่อ<input name="name" maxlength="40" value="${esc(s?.name)}" placeholder="เช่น github" required></label>`
     + `<label>ชนิด<select name="type">${options([['command', 'โปรแกรมในเครื่อง (stdio)'], ['http', 'ที่อยู่เว็บ (HTTP)'], ['sse', 'ที่อยู่เว็บแบบเก่า (SSE)']], s?.type || 'command')}</select></label>`
     + `<label><span data-what></span><textarea name="what" rows="2" required>${esc(s?.what)}</textarea></label><label><span data-secrets></span><textarea name="secrets" rows="2">${esc(s?.secrets)}</textarea></label>`
@@ -158,7 +188,7 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
       const state = states.find(x => x.name === s.name);
       const shown = !s.on ? '<span>ปิดอยู่</span>' : state ? `<span class="${state.state === 'connected' ? 'is-good' : 'is-error'}">${SERVER_STATE[state.state]}${state.tools.length ? ` · ${state.tools.length} เครื่องมือ` : ''}</span>` : `<span>${checking ? 'กำลังตรวจ…' : ''}</span>`;
       return `<details class="card" data-name="${esc(s.name)}"><summary>${icon('chevron')}<b>${esc(s.name)}</b>${shown}</summary><div>`
-        + (s.on && state?.error ? `<p class="warning">${esc(state.error)}</p>` : '') + (s.on && state?.state === 'needs-auth' ? '<p class="warning">Kit ยังเข้าสู่ระบบแทนไม่ได้ ใส่ token ของบริการนี้ใน Header</p>' : '')
+        + (s.on && state?.error && state.state !== 'needs-auth' ? `<p class="warning">${esc(state.error)}</p>` : '') + (s.on ? signIn(s, state) : '')
         + check('on', s.on, 'เปิดใช้') + check('trusted', s.trusted, 'ใช้ได้ทุกเครื่องมือโดยไม่ต้องถาม', 'ถ้าไม่เลือก เครื่องมือที่แก้ข้อมูลได้จะถามก่อนทุกครั้ง')
         + (state?.tools.length ? `<details class="names"><summary>เครื่องมือ ${state.tools.length} ตัว</summary><ul>${state.tools.map(t => `<li><code>${esc(t.name)}</code>${t.reads ? '' : ' <i>แก้ข้อมูลได้</i>'}</li>`).join('')}</ul></details>` : '')
         + (s.from === 'claude' ? `<p class="comment">${esc(s.what)} · มาจากการตั้งค่าของ Claude Code (<code>~/.claude.json</code>) แก้ด้วยคำสั่ง <code>claude mcp</code></p>` : serverForm(s)) + '</div></details>';
@@ -198,7 +228,13 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
       const button = (e.target as Element).closest<HTMLElement>('[data-do]');
       if (!button) return;
       const name = button.closest<HTMLElement>('.card')?.dataset.name || '';
+      const field = (id: string): string => button.closest('.card')!.querySelector<HTMLInputElement>(`[name=${id}]`)?.value.trim() || '';
+      const id = field('client_id');
       if (button.dataset.do === 'check') run(mcp().then(checkAll));
+      else if (button.dataset.do === 'login' && hands.has(name) && !id) toast('ใส่ Client ID ก่อน', 'error');
+      else if (button.dataset.do === 'login') run(login(name, id ? {id, secret: field('client_secret')} : undefined));
+      else if (button.dataset.do === 'cancel') run(call('cancelLogin', null));
+      else if (button.dataset.do === 'logout') run(call('logoutServer', {name}).then(() => mcp()).then(checkAll));
       else run(confirm('เอาเซิร์ฟเวอร์ออก', `เอา ${name} ออกพร้อมค่าตั้งหรือไม่`, 'เอาออก', true).then(async yes => {
         if (!yes) return;
         await call('removeServer', {name});
@@ -211,7 +247,7 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
     states = await call('checkServers', null);
     if (!still('mcp')) return;
     // What the person is writing meanwhile stays
-    if (box.querySelector('.section form :is(input, textarea):focus')) toast('ตรวจเซิร์ฟเวอร์ MCP เสร็จแล้ว');
+    if (box.querySelector('.section :is(input:not([type=checkbox]), textarea):focus')) toast('ตรวจเซิร์ฟเวอร์ MCP เสร็จแล้ว');
     else await mcp(false);
   };
 
@@ -255,7 +291,10 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
   });
   // A text that still has the focus is kept too
   box.addEventListener('cancel', () => (document.activeElement as HTMLElement | null)?.blur());
-  box.addEventListener('close', () => box.remove());
+  box.addEventListener('close', () => {
+    if (waiting) run(call('cancelLogin', null));
+    box.remove();
+  });
   document.body.append(box);
   box.showModal();
   show(first);
