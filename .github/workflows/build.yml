@@ -1,0 +1,113 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths-ignore: ['docs/**', '*.md']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: {node-version: 24, cache: npm}
+      - run: sudo apt-get update -q && sudo apt-get install -yq bubblewrap socat poppler-utils libreoffice-writer libreoffice-calc xvfb
+      - run: npm ci
+      - run: npx playwright-core install --with-deps --only-shell chromium
+      - run: npm run check && npm run build
+      # Ubuntu lets only programs with an AppArmor profile open a sandbox. The package brings one, a checkout does not
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: npm test
+      - run: mkdir "$RUNNER_TEMP/shots" && xvfb-run -a npm run test:app
+        env: {KIT_SHOTS: '${{ runner.temp }}/shots'}
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with: {name: shots-linux, path: '${{ runner.temp }}/shots'}
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: {node-version: 24, cache: npm}
+      - run: npm ci
+      - run: npx playwright-core install --only-shell chromium
+      - run: npm run check
+      - run: npm run build
+      - run: npm test
+
+  deb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: {node-version: 24, cache: npm}
+      - run: npm ci
+      - run: npm run pack -- --linux deb
+      - run: sudo apt-get update -q && sudo apt-get install -yq xvfb ./release/kit_amd64.deb
+      - name: Use the installed program
+        run: |
+          mkdir "$RUNNER_TEMP/shots"
+          xvfb-run -a node test/packed.mjs /opt/Kit/kit-ai
+        env: {KIT_SHOTS: '${{ runner.temp }}/shots'}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: shots-deb, path: '${{ runner.temp }}/shots'}
+      - uses: actions/upload-artifact@v7
+        with: {name: deb, path: release/kit_amd64.deb}
+
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: {node-version: 24, cache: npm}
+      - run: npm ci
+      - run: npm run pack -- --win nsis
+      - name: Install it
+        run: |
+          Start-Process -Wait release\Kit-Setup-x64.exe /S
+          Get-ChildItem "$env:LOCALAPPDATA\Programs"
+          reg query "HKCU\Software\Classes\Directory\shell\Kit\command"
+          reg query "HKCU\Software\Classes\Directory\Background\shell\Kit\command"
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\shots"
+      - name: Use the installed program, with Git Bash
+        run: node test/packed.mjs "$env:LOCALAPPDATA\Programs\kit\Kit.exe"
+        env: {KIT_SHOTS: '${{ runner.temp }}\shots'}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with: {name: shots-exe, path: '${{ runner.temp }}\shots'}
+      - uses: actions/upload-artifact@v7
+        with: {name: exe, path: release/Kit-Setup-x64.exe}
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, deb, exe]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {pattern: '{deb,exe}', path: files, merge-multiple: true}
+      - run: |
+          cd files
+          sha256sum Kit-Setup-x64.exe kit_amd64.deb > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --title "Kit ${GITHUB_REF_NAME#v}" --notes-file "../.github/release.md" Kit-Setup-x64.exe kit_amd64.deb SHA256SUMS
+        env: {GH_TOKEN: '${{ github.token }}'}

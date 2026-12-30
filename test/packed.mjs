@@ -50,6 +50,7 @@ try {
   say('Claude Code was downloaded');
   const {sandbox, platform} = await page.evaluate(() => window.kit.call('state', null));
   say(`${platform}, sandbox: ${sandbox}`);
+  assert.equal(sandbox, platform === 'linux');
 
   /** Asks for steps, allows what is asked about, and gives the text of the answer */
   const work = async (question, ...steps) => {
