@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kit: an AI chat that works in your projects</title>
+<meta name="description" content="Kit is a desktop AI chat for Linux and Windows. Say what you want, and the AI reads the code, edits the files, finds pictures and opens the page to check it. Hundreds of models to choose from. Free and open source.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Kit: an AI chat that works in your projects">
+<meta property="og:description" content="Say what you want, and the AI edits the code, finds pictures and opens the page to check it. For Linux and Windows, free and open source.">
+<meta property="og:url" content="https://goragodwiriya.github.io/kit/en/">
+<meta property="og:image" content="https://goragodwiriya.github.io/kit/site/en/og.jpg">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_US"><meta property="og:locale:alternate" content="th_TH">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<link rel="canonical" href="https://goragodwiriya.github.io/kit/en/">
+<link rel="alternate" hreflang="en" href="https://goragodwiriya.github.io/kit/en/">
+<link rel="alternate" hreflang="th" href="https://goragodwiriya.github.io/kit/">
+<link rel="alternate" hreflang="x-default" href="https://goragodwiriya.github.io/kit/en/">
+<link rel="icon" href="../site/icon.svg" type="image/svg+xml">
+<link rel="preload" href="../site/anuphan-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../site/style.css">
+</head>
+<body>
+
+<header class="wrap top">
+  <a class="brand" href="#main"><img src="../site/logo.svg" alt="" width="40" height="40">Kit</a>
+  <nav aria-label="On this page">
+    <a href="#examples">Examples</a>
+    <a href="#knowledge">Knowledge</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/goragodwiriya/kit">GitHub</a>
+    <a class="lang" href="../" hreflang="th" lang="th">ภาษาไทย</a>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="hero wrap">
+  <div class="say">
+    <h1><span>Say what you want.</span> <span>The AI gets it done</span> <span>in your project.</span></h1>
+    <p>Kit is a chat app on your own computer. Ask it anything, or have it fix code, find pictures for a page and open the page it just changed. The app is free and open source, and you pay only for the models you use.</p>
+    <p class="get">
+      <a class="btn" data-os="linux" href="https://github.com/goragodwiriya/kit/releases/latest/download/kit_amd64.deb">Download for Linux <small>.deb 180 MB</small></a>
+      <a class="btn" data-os="windows" href="https://github.com/goragodwiriya/kit/releases/latest/download/Kit-Setup-x64.exe">Download for Windows <small>.exe 195 MB</small></a>
+    </p>
+    <p class="need">You need an API key of your own, for example from OpenRouter, or a model that runs on your computer with Ollama</p>
+  </div>
+  <figure>
+    <a class="pic" href="../site/en/hero.webp"><picture><source media="(max-width: 40rem)" srcset="../site/en/hero-m.webp" width="1000" height="861"><img src="../site/en/hero.webp" srcset="../site/en/hero-s.webp 900w, ../site/en/hero.webp 1760w" sizes="(max-width: 75rem) 94vw, 70rem" width="1760" height="1164" alt="The Kit window: a request for a section with guest reviews, then a second message asking for orange stars. The AI edits index.html and style.css and opens the page to look at the result"></picture></a>
+    <figcaption>If you think of something while the AI is working, just type it. The AI reads it before its next step, as it did with the orange stars here.</figcaption>
+  </figure>
+</section>
+
+<section id="examples">
+  <div class="wrap">
+    <h2>What you type, and what you get</h2>
+    <p class="lead">Every picture on this page comes from the real app and a sample project, using the model DeepSeek V4.1 Flash. The costs are what each task really cost.</p>
+
+    <article>
+      <p class="ask">Add 3 featured drinks with pictures from the library, a short description and a price in dollars. Then open the page and check that it looks good on a computer and on a phone.</p>
+      <a class="pic" href="../site/en/menu.webp"><picture><source media="(max-width: 40rem)" srcset="../site/en/menu-m.webp" width="1000" height="794"><img src="../site/en/menu.webp" srcset="../site/en/menu-s.webp 900w, ../site/en/menu.webp 1760w" sizes="(max-width: 62rem) 94vw, 58rem" width="1760" height="1181" loading="lazy" alt="Pictures of the coffee shop page at computer and phone size that the AI took to check its work, and a summary of what it added to index.html and style.css"></picture></a>
+      <p class="note">The AI chose from the 445 pictures that come with Kit, copied three into the project, edited the HTML and CSS, and looked at the page in both sizes before it answered. <b>Cost: $0.0038</b></p>
+    </article>
+
+    <article>
+      <p class="ask">The cart total is wrong: 5 lattes at $4.50 come to only $4.50. Find out why, fix it, and run the numbers to show me.</p>
+      <a class="pic" href="../site/en/fix.webp"><picture><source media="(max-width: 40rem)" srcset="../site/en/fix-m.webp" width="1000" height="714"><img src="../site/en/fix.webp" srcset="../site/en/fix-s.webp 900w, ../site/en/fix.webp 1760w" sizes="(max-width: 62rem) 94vw, 58rem" width="1760" height="923" loading="lazy" alt="On the left the chat with a table of totals after the fix, on the right the Git panel with the two changed lines of cart.js and buttons to pull, push and commit"></picture></a>
+      <p class="note">The AI found two mistakes, fixed them and ran the real code to show the result. The Git panel beside the chat shows the changed lines, and you can commit, pull and push from there. <b>Cost: $0.0028</b></p>
+    </article>
+
+    <article>
+      <p class="ask"><i>sales.xlsx</i>Make a table with the total for each drink, then tell me in short which one to push next quarter.</p>
+      <a class="pic" href="../site/en/sales.webp"><picture><source media="(max-width: 40rem)" srcset="../site/en/sales-m.webp" width="1000" height="631"><img src="../site/en/sales.webp" srcset="../site/en/sales-s.webp 900w, ../site/en/sales.webp 1760w" sizes="(max-width: 62rem) 94vw, 58rem" width="1760" height="954" loading="lazy" alt="A table with three months of sales for each drink, and a short recommendation for the next quarter"></picture></a>
+      <p class="note">Attach an Excel, Word, PowerPoint or PDF file, or a picture, and ask about it. You don't need a project for that. Answers can be saved as PDF, Word or Markdown. <b>Cost: $0.0005</b></p>
+    </article>
+  </div>
+</section>
+
+<section id="limits">
+  <div class="wrap">
+    <h2>It works on its own, within limits</h2>
+    <p class="lead">You don't have to approve every step, because the commands of the AI run in a sandbox that can change only the folder of the project. If you want to see each change first, choose the mode that asks before edits, or the one that plans first.</p>
+    <img class="card" src="../site/en/ask.webp" srcset="../site/en/ask-s.webp 900w, ../site/en/ask.webp 1500w" sizes="(max-width: 50rem) 94vw, 46rem" width="1500" height="513" loading="lazy" alt="Kit asks whether the AI may run git push, with buttons to allow or not allow it and a box to say why">
+    <div class="cols">
+      <div>
+        <h3>Does without asking</h3>
+        <ul>
+          <li>Reads code and searches files on this computer</li>
+          <li>Edits files in the project. Every message has a way back to the files as they were</li>
+          <li>Runs commands and tests in the sandbox</li>
+          <li>Opens web pages and takes pictures of them</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Always asks first</h3>
+        <ul>
+          <li>What can't be undone, such as <code>git push</code>, <code>git reset --hard</code> or deleting a whole folder</li>
+          <li>Editing files outside the project, or running commands outside the sandbox</li>
+          <li>MCP tools that can change data, until you allow them</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Never touches</h3>
+        <ul>
+          <li>Files with passwords and keys, such as <code>.env</code> and <code>~/.ssh</code></li>
+          <li>Your API keys, which reach neither the AI nor the commands it runs</li>
+        </ul>
+      </div>
+    </div>
+    <p class="mind"><b>Windows has no sandbox.</b> There, Kit asks before it runs a command, except for simple ones that only read or write files in the project. Linux uses bubblewrap, which the package installs with it. The sandbox protects you from mistakes. It isn't built to hold a program that tries to break out.</p>
+  </div>
+</section>
+
+<section id="models">
+  <div class="wrap side">
+    <div>
+      <h2>Choose the model, see the price first</h2>
+      <p>One OpenRouter key gives you more than 300 models, from free ones to the most capable. You can switch in the middle of a chat: a cheap model for easy work, an expensive one when the work is hard.</p>
+      <dl>
+        <dt>Keys from the companies themselves</dt><dd>Anthropic, OpenAI, Google, DeepSeek, Z.ai, Moonshot, MiniMax, xAI, Mistral, Groq, and any other address that works like OpenAI or Anthropic</dd>
+        <dt>Free on your own computer</dt><dd>Ollama and LM Studio are found by themselves when they are running</dd>
+        <dt>A limit for each month</dt><dd>When it's spent, Kit stops sending requests that cost money until the next month, or until you raise it</dd>
+        <dt>Costs in plain sight</dt><dd>Below every answer, and added up by month, project and model</dd>
+      </dl>
+    </div>
+    <img src="../site/en/models.webp" srcset="../site/en/models-s.webp 760w, ../site/en/models.webp 1300w" sizes="(max-width: 60rem) 94vw, 34rem" width="1300" height="1440" loading="lazy" alt="The list of models with a search box, filters for vision and free models, and the price of each for a million tokens">
+  </div>
+</section>
+
+<section id="knowledge">
+  <div class="wrap">
+    <h2>Teach the AI what only you know</h2>
+    <p class="lead">A model knows a lot in general, but not the conventions of your team, what you decided last month, or how your framework is written. Kit gives the AI that knowledge through MCP. The author of Kit uses <a href="https://github.com/goragodwiriya/mcp">goragodwiriya/mcp</a> every day, a personal knowledge base that is open source too.</p>
+    <a class="pic" href="../site/en/knowledge.webp"><picture><source media="(max-width: 40rem)" srcset="../site/en/knowledge-m.webp" width="1000" height="851"><img src="../site/en/knowledge.webp" srcset="../site/en/knowledge-s.webp 900w, ../site/en/knowledge.webp 1760w" sizes="(max-width: 62rem) 94vw, 58rem" width="1760" height="1260" loading="lazy" alt="A question about tables in Now.js. The AI looked in the knowledge base and answers with an HTML example that uses TableManager"></picture></a>
+    <div class="cols two">
+      <div>
+        <h3>What it gives the AI</h3>
+        <ul>
+          <li>The knowledge and code examples you saved, which can be searched in English and Thai</li>
+          <li>A memory for each project, and notes to hand work over from one chat to the next</li>
+          <li>The structure and data of MySQL or MariaDB databases, read-only</li>
+          <li>The rules and APIs of Now.js and Kotchasan, for people who use these two frameworks</li>
+        </ul>
+      </div>
+      <div>
+        <h3>How much it helps</h3>
+        <table>
+          <thead><tr><th>The same question about Now.js</th><th>Cost of an answer</th></tr></thead>
+          <tbody>
+            <tr><td>With the knowledge base</td><td>$0.008–0.018</td></tr>
+            <tr><td>Without it</td><td>$0.032–0.034</td></tr>
+          </tbody>
+        </table>
+        <p>Without it, the AI has to read through code on the web, and what only your team knows it can't find at all. These numbers come from five tries with one model, asked in Thai. Yours will depend on what you ask.</p>
+      </div>
+    </div>
+    <h3 id="connect">Connect it to Kit</h3>
+    <p>mcp is a separate program. It doesn't come with Kit, and Kit works without it. It needs PHP 8 and MySQL or MariaDB. Install it with <a href="https://github.com/goragodwiriya/mcp#readme">the guide in its repo</a>, then paste this into <b>Settings → MCP → Add an MCP server</b>, with the path on your computer:</p>
+    <pre><code>{"mcpServers": {"personal-kb": {"command": "php", "args": ["/home/you/mcp/server.php"]}}}</code></pre>
+    <p>Other MCP servers work too, both programs on your computer and those with a web address. For those that need you to sign in, such as Notion or Linear, there is a button.</p>
+  </div>
+</section>
+
+<section id="all">
+  <div class="wrap">
+    <h2>Everything it can do</h2>
+    <div class="cols two all">
+      <div>
+        <h3>Chat</h3>
+        <ul>
+          <li>Add to your request while the AI is working</li>
+          <li>Edit a question, or ask for another answer</li>
+          <li>Search the text of all chats</li>
+          <li>Search the web when an answer needs something recent, about $0.006 a time</li>
+          <li>Long chats are summarized before the model is full, and you can still read every message</li>
+          <li>Save an answer or a whole chat as PDF, Word or Markdown</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Work in projects</h3>
+        <ul>
+          <li>Let the AI work on its own, ask before edits, or plan first</li>
+          <li>Have the work checked by a second AI that hasn't seen the chat</li>
+          <li>Git beside the chat: commit, pull, push, switch and merge branches, stash, undo the last commit</li>
+          <li>The files of the project and a terminal beside the chat</li>
+          <li>Right-click a folder in File Explorer or Nemo to open it as a project</li>
+          <li>An AI that repeats the same step without getting anywhere is stopped</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Web pages and pictures</h3>
+        <ul>
+          <li><code>kit-look</code> opens a page, reads it, finds errors and takes pictures</li>
+          <li><code>kit-e2e</code> runs Playwright tests with nothing to install in the project</li>
+          <li>A library of 445 sample pictures in 22 categories to use in your work</li>
+          <li>Pictures made and edited through OpenRouter, about $0.01 each</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Your data</h3>
+        <ul>
+          <li>Chats, costs and pictures stay on your computer. There is no Kit account</li>
+          <li>Keys are encrypted by the password store of the system</li>
+          <li>A copy of your chats every day in a folder you choose, for the last 14 days, with no keys in it</li>
+          <li>Screens in English and Thai, light and dark</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2>Install</h2>
+    <div class="cols two">
+      <div class="os">
+        <h3>Linux</h3>
+        <p>Ubuntu 22.04, Linux Mint 21, Debian 12 or newer (64-bit)</p>
+        <p><a class="btn" href="https://github.com/goragodwiriya/kit/releases/latest/download/kit_amd64.deb">Download kit_amd64.deb</a></p>
+        <pre><code>sudo apt install ./kit_amd64.deb</code></pre>
+        <p>Open it from the menu, or type <code>kit-ai</code>. To save answers as Word files or open older Office files such as <code>.doc</code>, you also need LibreOffice.</p>
+      </div>
+      <div class="os">
+        <h3>Windows</h3>
+        <p>Windows 10 or 11 (64-bit). It installs for your account only and needs no administrator rights.</p>
+        <p><a class="btn" href="https://github.com/goragodwiriya/kit/releases/latest/download/Kit-Setup-x64.exe">Download Kit-Setup-x64.exe</a></p>
+        <p>The file isn't signed yet, so Windows warns you before it opens. Click <b>More info</b>, then <b>Run anyway</b>. We suggest <a href="https://git-scm.com/downloads/win">Git for Windows</a> as well: without it, the AI uses PowerShell and the Git panel has nothing to work with. Saving as Word needs LibreOffice, as on Linux.</p>
+      </div>
+    </div>
+    <h3>The first time</h3>
+    <ol>
+      <li>Paste a key from <a href="https://openrouter.ai/keys">openrouter.ai/keys</a>, or choose another provider or a model on your computer</li>
+      <li>Wait while Kit downloads Claude Code, about 170 MB and only once. The AI uses it to read and edit files</li>
+      <li>Ask something, or click <b>Add a project</b> and choose the folder the AI should work in</li>
+    </ol>
+    <p>You can check a download against <a href="https://github.com/goragodwiriya/kit/releases/latest/download/SHA256SUMS">SHA256SUMS</a>. Earlier versions are on the <a href="https://github.com/goragodwiriya/kit/releases">Releases page</a>. To run it from source, use Node.js 22.18 or newer, then <code>npm install</code> and <code>npm start</code>.</p>
+  </div>
+</section>
+
+<section id="know">
+  <div class="wrap">
+    <h2>Good to know before you start</h2>
+    <details><summary>Where does my data go?</summary><p>What you type, the files the AI reads and the results of commands go to the provider of the model you chose, and through OpenRouter if you use an OpenRouter key. Nothing goes through a server of the author of Kit. With a model on your own computer, your text stays there, except for the words of a web search.</p></details>
+    <details><summary>What does it cost in a month?</summary><p>That depends on the model and the work. Kit adds nothing. The three examples above cost about $0.007 together with a cheap model. An expensive model on a large project can cost tens of cents for one answer, so set a limit for each month in <b>Settings → Costs</b>.</p></details>
+    <details><summary>Can I use my Claude or ChatGPT subscription?</summary><p>No. Kit needs an API key, which is billed by use and separate from those subscriptions.</p></details>
+    <details><summary>Is Kit connected with Anthropic?</summary><p>No. Kit is an independent project. It uses the Claude Agent SDK and Claude Code by Anthropic to read and edit files. That part isn't open source and isn't included in the installer: Kit downloads it from npm, unchanged, and checks that it matches the original. Its use falls under <a href="https://code.claude.com/docs/en/legal-and-compliance">the terms of Anthropic</a>. You can use models of other companies as usual.</p></details>
+    <details><summary>Can the AI make mistakes?</summary><p>Yes, both in its answers and in its edits. Always use Git in projects the AI works on, look at the changes before you commit, and use the messages in the chat to bring files back.</p></details>
+    <details><summary>How do I update?</summary><p>Download the new installer and install it over the old version. Your chats and settings stay. There are no automatic updates yet.</p></details>
+    <details><summary>Is there a version for macOS? In which languages?</summary><p>There is no installer for macOS yet. The screens are in English and Thai: Kit follows the language of your computer, and you can change it in <b>Settings → General</b>. The AI answers in the language you write in.</p></details>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p><img src="../site/icon.svg" alt="" width="28" height="28"> <b>Kit</b> by <a href="https://github.com/goragodwiriya">Goragod Wiriya</a>, <a href="https://github.com/goragodwiriya/kit/blob/main/LICENSE">MIT</a> license</p>
+    <p><a href="https://github.com/goragodwiriya/kit">Source code</a> <a href="https://github.com/goragodwiriya/kit/issues">Report a problem</a> <a href="https://github.com/goragodwiriya/mcp">mcp knowledge base</a> <a href="../" hreflang="th" lang="th">ภาษาไทย</a></p>
+  </div>
+</footer>
+
+<script>
+// The button of the system in use comes first
+if (/Windows/.test(navigator.userAgent)) document.documentElement.classList.add('windows');
+</script>
+</body>
+</html>

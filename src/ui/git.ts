@@ -166,7 +166,7 @@ export class GitView {
   private async branches(): Promise<void> {
     const list = await this.o.call('branches', {project: this.o.project()});
     const nameOf = (b: Branch): string => (b.remote ? `${b.remote}/${b.name}` : b.name);
-    const row = (b: Branch): string => `<div class="pick" data-branch="${esc(nameOf(b))}"><button type="button" data-do="switch"${b.now ? ' disabled' : ''}>${icon(b.now ? 'check' : b.remote ? 'globe' : 'branch')}<span><b>${esc(nameOf(b))}</b><small>${esc(`${when(b.at)} · ${b.title}`)}</small></span></button>`
+    const row = (b: Branch): string => `<div class="way" data-branch="${esc(nameOf(b))}"><button type="button" data-do="switch"${b.now ? ' disabled' : ''}>${icon(b.now ? 'check' : b.remote ? 'globe' : 'branch')}<span><b>${esc(nameOf(b))}</b><small>${esc(`${when(b.at)} · ${b.title}`)}</small></span></button>`
       + (b.now ? '' : `<button type="button" class="btn" data-do="merge" title="${esc(tr(`เอา commit ของ ${nameOf(b)} เข้ามาใน ${this.state!.branch}`, `Bring the commits of ${nameOf(b)} into ${this.state!.branch}`))}">${tr('รวมเข้ามา', 'Merge')}</button>`) + '</div>';
     const work = await ask<GitWork>({
       title: 'Branch', ok: tr('สร้าง branch ใหม่', 'Make a new branch'),
@@ -180,11 +180,11 @@ export class GitView {
       ready: (form, close) => {
         form.querySelector('.picks')!.addEventListener('click', e => {
           const what = (e.target as Element).closest<HTMLElement>('[data-do]')?.dataset.do;
-          if (what) close({do: what as 'switch' | 'merge', branch: (e.target as Element).closest<HTMLElement>('.pick')!.dataset.branch!});
+          if (what) close({do: what as 'switch' | 'merge', branch: (e.target as Element).closest<HTMLElement>('.way')!.dataset.branch!});
         });
         form.querySelector('[type=search]')?.addEventListener('input', e => {
           const text = (e.target as HTMLInputElement).value.trim().toLowerCase();
-          form.querySelectorAll<HTMLElement>('.pick').forEach(p => (p.hidden = !p.dataset.branch!.toLowerCase().includes(text)));
+          form.querySelectorAll<HTMLElement>('.way').forEach(p => (p.hidden = !p.dataset.branch!.toLowerCase().includes(text)));
         });
       }
     });
@@ -209,7 +209,7 @@ export class GitView {
     ];
     const what = await ask<string>({
       title: tr('คำสั่ง Git', 'Git commands'),
-      body: `<div class="picks">${choices.filter(([id]) => id !== 'connect' || !remotes.length).map(([id, sign, name, about, on]) => `<div class="pick"><button type="button" data-do="${id}"${on ? '' : ' disabled'}>${icon(sign)}<span><b>${name}</b><small>${about}</small></span></button></div>`).join('')}</div>`,
+      body: `<div class="picks">${choices.filter(([id]) => id !== 'connect' || !remotes.length).map(([id, sign, name, about, on]) => `<div class="way"><button type="button" data-do="${id}"${on ? '' : ' disabled'}>${icon(sign)}<span><b>${name}</b><small>${about}</small></span></button></div>`).join('')}</div>`,
       ready: (form, close) => form.querySelector('.picks')!.addEventListener('click', e => {
         const chosen = (e.target as Element).closest<HTMLElement>('[data-do]')?.dataset.do;
         if (chosen) close(chosen);

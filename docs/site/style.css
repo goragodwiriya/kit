@@ -36,10 +36,13 @@ pre { margin: 1rem 0; padding: 1rem 1.25rem; border-radius: 1rem 1rem 1rem .25re
 nav { display: flex; flex-wrap: wrap; gap: .25rem 1.6rem; }
 nav a { padding-block: .4rem; color: var(--text); text-decoration: none; }
 nav a:hover { color: var(--teal); text-decoration: underline; }
+nav .lang { padding: .3rem .95rem; border: 1px solid var(--line); border-radius: 1rem 1rem 1rem .25rem; color: var(--teal); }
+nav .lang:hover { border-color: currentcolor; text-decoration: none; }
 
 /* ฟองคำพูดของโลโก้ */
 .say { padding: clamp(2rem, 5vw, 4.5rem) clamp(1.4rem, 5vw, 4.5rem) clamp(7rem, 17vw, 15rem); border-radius: clamp(2.25rem, 6vw, 5rem) clamp(2.25rem, 6vw, 5rem) clamp(2.25rem, 6vw, 5rem) .75rem; background: linear-gradient(145deg, #0b7285, #06404d); color: #fff; }
 .say h1 { font-size: clamp(2.2rem, 1.1rem + 5vw, 4.5rem); font-weight: 600; line-height: 1.28; text-wrap: wrap; }
+:lang(en) .say h1 { font-size: clamp(1.8rem, .35rem + 7vw, 4.5rem); }
 .say h1 span { display: inline-block; }
 .say h1 span:nth-child(2) { color: var(--amber); }
 .say p { max-width: 40rem; margin-top: 1.2rem; font-size: 1.1875rem; color: #e4f1f3; }
@@ -120,6 +123,8 @@ footer a { color: #fff; }
   .hero.wrap { width: calc(100% - 1rem); }
   .hero figure { width: calc(100% - 1rem); }
   nav { gap: 0 1.1rem; }
+  .top { position: relative; }
+  nav .lang { position: absolute; top: 1.2rem; right: 0; }
   .btn { width: 100%; }
   .os { padding: 1.25rem; }
 }

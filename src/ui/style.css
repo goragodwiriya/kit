@@ -1313,12 +1313,12 @@ dialog footer span {
   max-height: min(24rem, 45vh);
   overflow: auto;
 }
-.pick {
+.way {
   display: flex;
   align-items: center;
   gap: .4rem;
 }
-.pick > [data-do]:not(.btn) {
+.way > [data-do]:not(.btn) {
   display: flex;
   flex: 1;
   align-items: center;
@@ -1330,21 +1330,21 @@ dialog footer span {
   background: none;
   text-align: left;
 }
-.pick > [data-do]:not(.btn):hover:enabled {
+.way > [data-do]:not(.btn):hover:enabled {
   background: var(--hover);
 }
-.pick svg {
+.way svg {
   flex: none;
   color: var(--muted);
 }
-.pick span {
+.way span {
   min-width: 0;
 }
-.pick :is(b, small) {
+.way :is(b, small) {
   display: block;
   font-weight: 500;
 }
-.pick small {
+.way small {
   overflow: hidden;
   color: var(--muted);
   text-overflow: ellipsis;

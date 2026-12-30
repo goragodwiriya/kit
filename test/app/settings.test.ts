@@ -76,6 +76,7 @@ test('models: choose, keep, search, and write the name of one that is not listed
   await done();
   assert.equal(model.requests.at(-1).model, 'maker/new-one');
   await page.click('#model');
+  assert.ok(await page.locator('#models [data-id="test/model"] .pick').first().evaluate(p => p.querySelector('small')!.getBoundingClientRect().top >= p.querySelector('b')!.getBoundingClientRect().bottom - 1), 'what is known of a model stands below its name');
   await page.click('#models [data-id="test/model"] .pick');
   await page.waitForFunction(() => document.querySelector('#model')!.textContent!.trim() === 'Test Model');
 });

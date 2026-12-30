@@ -1,7 +1,7 @@
 /** The list of models, over the button that shows the chosen one: those used often first, then all */
 import type {Model, Provider, Settings} from '../shared/types.ts';
 import {esc, icon} from './dom.ts';
-import {many, tr} from '../shared/words.ts';
+import {locale, many, tr} from '../shared/words.ts';
 
 export interface PickerOptions {
   button: HTMLButtonElement;
@@ -26,7 +26,7 @@ export const partsOf = (m: Model): [maker: string, name: string] => {
   const [, maker, name] = /^([^:]{2,40}): (.+)$/.exec(m.name) || [];
   return maker && m.provider === 'openrouter' ? [maker, name] : ['', m.name];
 };
-const size = (n: number): string => (n >= 1e6 ? tr(`${Math.round(n / 1e5) / 10} ล้าน`, `${Math.round(n / 1e5) / 10} M`) : n.toLocaleString('en')) + ` ${tr('โทเค็น', 'tokens')}`;
+const size = (n: number): string => (n >= 1e6 ? tr(`${Math.round(n / 1e5) / 10} ล้าน`, `${Math.round(n / 1e5) / 10}M`) : n.toLocaleString('en')) + ` ${tr('โทเค็น', 'tokens')}`;
 /** An answer is about a fifth of what is sent */
 const cost = (m: Model): number => (m.input === null || m.output === null ? Infinity : m.input + m.output / 5);
 
@@ -133,7 +133,7 @@ export class Picker {
   private row(m: Model): string {
     const {model, models} = this.o.settings();
     const [maker, name] = partsOf(m);
-    const about = [maker, size(m.window), m.images ? tr('ดูรูปได้', 'Sees pictures') : '', m.tools ? '' : tr('คุยอย่างเดียว', 'Only talks'), m.score ? tr(`คะแนน ${Math.round(m.score)}`, `Score ${Math.round(m.score)}`) : '', m.since && this.order === 'since' ? new Date(m.since).toLocaleDateString('th-TH', {day: 'numeric', month: 'short', year: 'numeric'}) : ''].filter(Boolean).join(' · ');
+    const about = [maker, size(m.window), m.images ? tr('ดูรูปได้', 'Vision') : '', m.tools ? '' : tr('คุยอย่างเดียว', 'Only talks'), m.score ? tr(`คะแนน ${Math.round(m.score)}`, `Score ${Math.round(m.score)}`) : '', m.since && this.order === 'since' ? new Date(m.since).toLocaleDateString(locale(), {day: 'numeric', month: 'short', year: 'numeric'}) : ''].filter(Boolean).join(' · ');
     const starred = models.includes(m.id);
     return `<div class="model${m.id === model ? ' is-now' : ''}" data-id="${esc(m.id)}"><button type="button" class="tool star" data-do="star" aria-pressed="${starred}" title="${starred ? tr('เอาออกจากที่ใช้ประจำ', 'Remove from favorites') : tr('เก็บไว้ในที่ใช้ประจำ', 'Add to favorites')}">${icon('star')}</button>`
       + `<button type="button" class="pick" data-do="pick" title="${esc(m.id)}"><b>${esc(name)}</b><small>${esc(about)}</small></button><span class="price">${priceOf(m)}</span></div>`;
@@ -146,7 +146,7 @@ export class Picker {
     const words = this.find.value.toLowerCase().split(/\s+/).filter(Boolean);
     const providers = o.providers().filter(p => all.some(m => m.provider === p.id));
     const chip = (what: string, text: string, on: boolean, more = ''): string => `<button type="button" data-do="${what}" aria-pressed="${on}"${more}>${esc(text)}</button>`;
-    this.box.querySelector('.chips')!.innerHTML = chip('images', tr('ดูรูปได้', 'Sees pictures'), only.has('images')) + chip('free', tr('ฟรี', 'Free'), only.has('free'))
+    this.box.querySelector('.chips')!.innerHTML = chip('images', tr('ดูรูปได้', 'Vision'), only.has('images')) + chip('free', tr('ฟรี', 'Free'), only.has('free'))
       + (providers.length > 1 ? '<i></i>' + [{id: '', name: tr('ทุกเจ้า', 'All providers')}, ...providers].map(p => chip('from', p.name, from === p.id, ` data-from="${esc(p.id)}"`)).join('') : '');
     const by: Record<Order, (a: Model, b: Model) => number> = {
       score: (a, b) => b.score - a.score || b.since.localeCompare(a.since), price: (a, b) => cost(a) - cost(b) || b.score - a.score, since: (a, b) => b.since.localeCompare(a.since), name: (a, b) => partsOf(a)[1].localeCompare(partsOf(b)[1])

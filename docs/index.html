@@ -11,9 +11,13 @@
 <meta property="og:url" content="https://goragodwiriya.github.io/kit/">
 <meta property="og:image" content="https://goragodwiriya.github.io/kit/site/og.jpg">
 <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:locale" content="th_TH"><meta property="og:locale:alternate" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://goragodwiriya.github.io/kit/">
+<link rel="alternate" hreflang="en" href="https://goragodwiriya.github.io/kit/en/">
+<link rel="alternate" hreflang="th" href="https://goragodwiriya.github.io/kit/">
+<link rel="alternate" hreflang="x-default" href="https://goragodwiriya.github.io/kit/en/">
 <link rel="icon" href="site/icon.svg" type="image/svg+xml">
 <link rel="preload" href="site/anuphan-thai.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site/style.css">
@@ -27,6 +31,7 @@
     <a href="#knowledge">ต่อคลังความรู้</a>
     <a href="#install">ติดตั้ง</a>
     <a href="https://github.com/goragodwiriya/kit">GitHub</a>
+    <a class="lang" href="en/" hreflang="en" lang="en">English</a>
   </nav>
 </header>
 
@@ -61,8 +66,8 @@
 
     <article>
       <p class="ask">ตะกร้าคิดราคาผิด สั่งลาเต้แก้วละ 65 บาท 5 แก้ว ได้แค่ 65 บาท ช่วยหาสาเหตุแล้วแก้ แล้วลองคำนวณให้ดูด้วย</p>
-      <a class="pic" href="site/fix.webp"><picture><source media="(max-width: 40rem)" srcset="site/fix-m.webp" width="1000" height="604"><img src="site/fix.webp" srcset="site/fix-s.webp 900w, site/fix.webp 1760w" sizes="(max-width: 62rem) 94vw, 58rem" width="1760" height="923" loading="lazy" alt="แชตอยู่ซ้าย มีตารางผลการคำนวณหลังแก้ แผง Git อยู่ขวา แสดงสองบรรทัดของ cart.js ที่เปลี่ยน"></picture></a>
-      <p class="note">AI พบจุดที่ผิดสองจุด แก้ แล้วรันโค้ดจริงให้ดูผล แผง Git ข้างแชตแสดงบรรทัดที่เปลี่ยน และ commit จากตรงนั้นได้ <b>ค่าใช้จ่าย $0.0013</b></p>
+      <a class="pic" href="site/fix.webp"><picture><source media="(max-width: 40rem)" srcset="site/fix-m.webp" width="1000" height="714"><img src="site/fix.webp" srcset="site/fix-s.webp 900w, site/fix.webp 1760w" sizes="(max-width: 62rem) 94vw, 58rem" width="1760" height="923" loading="lazy" alt="แชตอยู่ซ้าย มีตารางผลการคำนวณหลังแก้ แผง Git อยู่ขวา แสดงสองบรรทัดของ cart.js ที่เปลี่ยน พร้อมปุ่ม pull, push และ commit"></picture></a>
+      <p class="note">AI พบจุดที่ผิดสองจุด แก้ แล้วรันโค้ดจริงให้ดูผล แผง Git ข้างแชตแสดงบรรทัดที่เปลี่ยน แล้ว commit, pull และ push จากตรงนั้นได้ <b>ค่าใช้จ่าย $0.0020</b></p>
     </article>
 
     <article>
@@ -178,7 +183,8 @@
         <ul>
           <li>เลือกได้ว่าให้ทำเอง ถามก่อนแก้ หรือวางแผนก่อน</li>
           <li>ปุ่มตรวจงาน ให้ AI อีกตัวที่ไม่เห็นแชตนี้ตรวจด้วยสายตาใหม่</li>
-          <li>แผงไฟล์ แผง Git และเทอร์มินัลข้างแชต</li>
+          <li>Git ข้างแชต: commit, pull, push, สลับและรวม branch, stash, ถอน commit ล่าสุด</li>
+          <li>ไฟล์ของโปรเจ็คและเทอร์มินัลข้างแชต</li>
           <li>คลิกขวาที่โฟลเดอร์แล้วเปิดเป็นโปรเจ็คได้ ใน File Explorer และ Nemo</li>
           <li>หยุด AI ที่ทำขั้นเดิมซ้ำโดยไม่คืบหน้า</li>
         </ul>
@@ -198,7 +204,7 @@
           <li>แชต ค่าใช้จ่าย และรูปเก็บในเครื่องคุณ ไม่ต้องสมัครบัญชีกับ Kit</li>
           <li>คีย์เข้ารหัสด้วยระบบเก็บรหัสผ่านของเครื่อง</li>
           <li>สำเนาแชตทุกวันไปโฟลเดอร์ที่คุณเลือก เก็บย้อนหลัง 14 วัน โดยไม่มีคีย์อยู่ในนั้น</li>
-          <li>หน้าจอสว่างและมืด</li>
+          <li>หน้าจอภาษาไทยและอังกฤษ ทั้งแบบสว่างและมืด</li>
         </ul>
       </div>
     </div>
@@ -220,7 +226,7 @@
         <h3>Windows</h3>
         <p>Windows 10 หรือ 11 (64 บิต) ติดตั้งเฉพาะบัญชีของคุณ ไม่ต้องใช้สิทธิ์ผู้ดูแลระบบ</p>
         <p><a class="btn" href="https://github.com/goragodwiriya/kit/releases/latest/download/Kit-Setup-x64.exe">ดาวน์โหลด Kit-Setup-x64.exe</a></p>
-        <p>ไฟล์ยังไม่ได้เซ็นรับรอง Windows จะเตือนก่อนเปิด ให้กด <b>ข้อมูลเพิ่มเติม</b> (More info) แล้วกด <b>เรียกใช้ต่อไป</b> (Run anyway) แนะนำให้ติดตั้ง <a href="https://git-scm.com/downloads/win">Git สำหรับ Windows</a> ด้วย ถ้าไม่มี AI ใช้ PowerShell แทน ส่วนการบันทึกเป็น Word ต้องมี LibreOffice เหมือนบน Linux</p>
+        <p>ไฟล์ยังไม่ได้เซ็นรับรอง Windows จะเตือนก่อนเปิด ให้กด <b>ข้อมูลเพิ่มเติม</b> (More info) แล้วกด <b>เรียกใช้ต่อไป</b> (Run anyway) แนะนำให้ติดตั้ง <a href="https://git-scm.com/downloads/win">Git สำหรับ Windows</a> ด้วย ถ้าไม่มี AI ใช้ PowerShell แทนและแผง Git ใช้ไม่ได้ ส่วนการบันทึกเป็น Word ต้องมี LibreOffice เหมือนบน Linux</p>
       </div>
     </div>
     <h3>เปิดครั้งแรก</h3>
@@ -242,7 +248,7 @@
     <details><summary>Kit เกี่ยวข้องกับ Anthropic ไหม</summary><p>ไม่ Kit เป็นโปรเจ็คอิสระที่ใช้ Claude Agent SDK กับ Claude Code ของ Anthropic เป็นส่วนที่อ่านและแก้ไฟล์ ส่วนนี้ไม่ได้เปิดโค้ดและไม่ได้รวมอยู่ในตัวติดตั้ง Kit ดาวน์โหลดจาก npm โดยไม่ดัดแปลงและตรวจว่าตรงกับต้นฉบับ การใช้งานเป็นไปตาม<a href="https://code.claude.com/docs/en/legal-and-compliance">เงื่อนไขของ Anthropic</a> เลือกใช้โมเดลของเจ้าอื่นได้ตามปกติ</p></details>
     <details><summary>AI ทำงานพลาดได้ไหม</summary><p>ได้ ทั้งตอบผิดและแก้ผิด ใช้ Git กับโปรเจ็คที่ให้ AI ทำงานเสมอ ดูสิ่งที่เปลี่ยนก่อน commit และย้อนไฟล์กลับได้จากข้อความในแชต</p></details>
     <details><summary>อัปเดตอย่างไร</summary><p>ดาวน์โหลดตัวติดตั้งรุ่นใหม่แล้วติดตั้งทับ แชตและค่าตั้งยังอยู่ ตอนนี้ยังไม่มีการอัปเดตอัตโนมัติ</p></details>
-    <details><summary>มีสำหรับ macOS หรือภาษาอังกฤษไหม</summary><p>ยังไม่มีตัวติดตั้งสำหรับ macOS และหน้าจอมีเฉพาะภาษาไทย แต่คุยกับ AI เป็นภาษาอะไรก็ได้</p></details>
+    <details><summary>มีสำหรับ macOS ไหม และใช้ภาษาอะไรได้บ้าง</summary><p>ยังไม่มีตัวติดตั้งสำหรับ macOS หน้าจอมีภาษาไทยและอังกฤษ Kit ใช้ตามภาษาของเครื่อง เปลี่ยนได้ใน <b>ตั้งค่า → ทั่วไป</b> ส่วน AI ตอบเป็นภาษาที่คุณพิมพ์</p></details>
   </div>
 </section>
 
@@ -251,8 +257,7 @@
 <footer>
   <div class="wrap">
     <p><img src="site/icon.svg" alt="" width="28" height="28"> <b>Kit</b> โดย <a href="https://github.com/goragodwiriya">Goragod Wiriya</a> สัญญาอนุญาต <a href="https://github.com/goragodwiriya/kit/blob/main/LICENSE">MIT</a></p>
-    <p><a href="https://github.com/goragodwiriya/kit">ซอร์สโค้ด</a> <a href="https://github.com/goragodwiriya/kit/issues">แจ้งปัญหา</a> <a href="https://github.com/goragodwiriya/mcp">คลังความรู้ mcp</a></p>
-    <p lang="en">Kit is a desktop AI chat for Linux and Windows that can also work on the code in your projects. The interface is in Thai.</p>
+    <p><a href="https://github.com/goragodwiriya/kit">ซอร์สโค้ด</a> <a href="https://github.com/goragodwiriya/kit/issues">แจ้งปัญหา</a> <a href="https://github.com/goragodwiriya/mcp">คลังความรู้ mcp</a> <a href="en/" hreflang="en" lang="en">English</a></p>
   </div>
 </footer>
 

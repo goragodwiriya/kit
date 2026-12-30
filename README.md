@@ -1,159 +1,165 @@
 # Kit
 
-แชตกับ AI บนเครื่องตัวเอง และให้ AI ทำงานกับโค้ดจริงในโฟลเดอร์ที่เลือก · สำหรับ Linux และ Windows · ต่อตรงกับ OpenRouter หรือผู้ให้บริการโมเดลที่มีคีย์ หรือโมเดลที่รันในเครื่อง ไม่ผ่านเซิร์ฟเวอร์อื่น
+**English** · [ภาษาไทย](README.th.md)
 
-**[หน้าแนะนำ ตัวอย่างงาน และวิธีติดตั้ง](https://goragodwiriya.github.io/kit/)** · [ดาวน์โหลดรุ่นล่าสุด](https://github.com/goragodwiriya/kit/releases/latest)
+A chat with AI on your own computer that can also work on the real code in the folders you choose. For Linux and Windows. It talks straight to OpenRouter, to any model provider you have a key for, or to a model on your computer, with no other server in between.
 
-*Kit is a desktop chat with AI models for Linux and Windows. It also lets them work on the code in your folders, with your own API key or a model on your computer. The interface is in Thai.*
+**[What it does, examples and how to install it](https://goragodwiriya.github.io/kit/en/)** · [Download the latest version](https://github.com/goragodwiriya/kit/releases/latest)
 
-![Kit แก้หน้าเว็บของร้านกาแฟแล้วแสดงภาพหน้าจอในแชต](docs/site/hero.webp)
+![Kit changed the page of a coffee shop and shows pictures of the result in the chat](docs/site/en/hero.webp)
 
-## ติดตั้ง
+## Install
 
-| ระบบ | วิธี |
+| System | How |
 |---|---|
-| Ubuntu 22.04, Linux Mint 21, Debian 12 ขึ้นไป (64 บิต) | ดาวน์โหลด [kit_amd64.deb](https://github.com/goragodwiriya/kit/releases/latest/download/kit_amd64.deb) แล้วสั่ง `sudo apt install ./kit_amd64.deb` |
-| Windows 10 และ 11 (64 บิต) | เปิด [Kit-Setup-x64.exe](https://github.com/goragodwiriya/kit/releases/latest/download/Kit-Setup-x64.exe) · ไฟล์ยังไม่ได้เซ็นรับรอง เมื่อ Windows เตือนให้กด *ข้อมูลเพิ่มเติม* แล้วกด *เรียกใช้ต่อไป* · ควรมี [Git สำหรับ Windows](https://git-scm.com/downloads/win) ถ้าไม่มี AI ใช้ PowerShell |
+| Ubuntu 22.04, Linux Mint 21, Debian 12 or newer (64-bit) | Download [kit_amd64.deb](https://github.com/goragodwiriya/kit/releases/latest/download/kit_amd64.deb), then run `sudo apt install ./kit_amd64.deb` |
+| Windows 10 and 11 (64-bit) | Open [Kit-Setup-x64.exe](https://github.com/goragodwiriya/kit/releases/latest/download/Kit-Setup-x64.exe). The file isn't signed yet: when Windows warns you, click *More info*, then *Run anyway*. [Git for Windows](https://git-scm.com/downloads/win) is recommended. Without it, the AI uses PowerShell |
 
-เปิดครั้งแรกให้วางคีย์จาก <https://openrouter.ai/keys> หรือเลือกใช้คีย์ของเจ้าอื่นหรือโมเดลในเครื่อง · Kit ดาวน์โหลด Claude Code จาก npm ครั้งเดียว (ราว 170 MB) เพราะเป็นโปรแกรมของ Anthropic ที่ไม่ได้เปิดโค้ด จึงไม่รวมไว้ในตัวติดตั้ง · *ตั้งค่า → เกี่ยวกับ Kit* บอกว่าเครื่องนี้มีโปรแกรมช่วยอะไรแล้ว
+The first time, paste a key from <https://openrouter.ai/keys>, or choose another provider or a model on your computer. Kit then downloads Claude Code from npm, once (about 170 MB). It is a program by Anthropic that isn't open source, so it isn't part of the installer. *Settings → About Kit* shows which helper programs this computer has.
 
-อัปเดตโดยติดตั้งรุ่นใหม่ทับ แชตและค่าตั้งยังอยู่
+To update, install the new version over the old one. Your chats and settings stay.
 
-## รันจากซอร์สโค้ด
+## Run it from source
 
-ต้องมี Node.js 22.18 ขึ้นไป · บน Linux ควรมี `bubblewrap` กับ `socat` เพื่อให้ AI รันคำสั่งใน sandbox ได้โดยไม่ต้องถาม `poppler-utils` เพื่อให้อ่านภาษาไทยใน PDF ได้ครบ และ LibreOffice เพื่อเปิดไฟล์ Office แบบเก่ากับบันทึกเป็น Word
+You need Node.js 22.18 or newer. On Linux, also install `bubblewrap` and `socat`, so that the AI can run commands in a sandbox without asking, `poppler-utils` to read all the Thai text in PDF files, and LibreOffice to open older Office files and save as Word.
 
 ```bash
 npm install
-npm start            # สร้างแล้วเปิดแอป (ครั้งแรกดาวน์โหลด Electron ให้เอง)
-npm run desktop      # Linux: เพิ่ม Kit ในเมนูโปรแกรมของเครื่อง และในเมนูคลิกขวาของ Nemo
-npm run pack         # สร้างตัวติดตั้งของระบบที่ใช้อยู่ใน release/
+npm start            # builds and opens the app (downloads Electron the first time)
+npm run desktop      # Linux: adds Kit to the menu of the desktop and to the right-click menu of Nemo
+npm run pack         # makes the installer for the system you are on, in release/
 ```
 
-## เปิดโฟลเดอร์เป็นโปรเจ็ค
+## Open a folder as a project
 
-คลิกขวาที่โฟลเดอร์ (หรือที่ว่างในโฟลเดอร์ที่เปิดอยู่) ใน Nemo หรือ File Explorer แล้วเลือก *เปิดเป็นโปรเจ็คใน Kit* · ใน Windows 11 อยู่ใต้ *แสดงตัวเลือกเพิ่มเติม* · โปรแกรมอื่นเปิดได้ด้วย `kit-ai` (Linux) หรือ `Kit.exe` ตามด้วยที่อยู่เต็มของโฟลเดอร์
+Right-click a folder, or the empty part of an open one, in Nemo or File Explorer and choose *Open as a project in Kit*. In Windows 11 it's under *Show more options*. Other programs can open one with `kit-ai` (Linux) or `Kit.exe`, followed by the full path of the folder.
 
-## แชตสองแบบ
+## Language
 
-- **แชตทั่วไป** แก้ไฟล์และรันคำสั่งไม่ได้ · *อ่านโค้ดและข้อมูลในเครื่อง* อ่านไฟล์และใช้เครื่องมือ MCP โดยถามก่อนเมื่อเครื่องมือเปลี่ยนข้อมูลได้ · *แชตอย่างเดียว* คุยและเปิดหน้าเว็บที่ให้ลิงก์ ประหยัดที่สุด
-- **แชตในโปรเจ็ค** ทำงานกับไฟล์ในโฟลเดอร์ด้วย Claude Agent SDK · เลือกได้ว่าทำงานเอง ถามก่อนแก้ หรือวางแผนก่อน
+The screens are in English and Thai. Kit follows the language of the computer: Thai when that is Thai, otherwise English. Change it in *Settings → General* or on the first screen. The AI answers in the language you write in.
 
-ในโปรเจ็ค คำสั่งรันใน sandbox โดยไม่ถาม: อ่านเครื่องได้ แก้ได้เฉพาะโฟลเดอร์ของโปรเจ็คกับ `/tmp` และต่อได้เฉพาะเว็บในเครื่องกับแหล่งแพ็กเกจ · ที่ยังถามทุกโหมดคือสิ่งที่เรียกคืนไม่ได้ (เช่น `git push`, `git reset --hard` และการลบทั้งโฟลเดอร์) สิ่งที่ออกนอกโฟลเดอร์หรือ sandbox และคำสั่งที่เอ่ยชื่อไฟล์รหัสผ่าน · คำสั่งที่อนุมัติแล้วรันด้วยสิทธิ์เต็มของบัญชีคุณ · บน Windows ไม่มี sandbox จึงถามก่อนรันคำสั่ง ยกเว้นคำสั่งง่าย ๆ ที่แค่อ่านหรือเขียนไฟล์ในโปรเจ็ค
+## Two kinds of chat
 
-**พิมพ์ระหว่างที่ AI ทำงาน** ข้อความถึง AI ในขั้นถัดไปโดยไม่ต้องหยุดงาน · ถ้ามาถึงตอนที่ AI กำลังจบ มันอ่านแล้วทำต่อให้เอง
+- **Other chats** can't edit files or run commands. With *Read code and data on this computer*, the AI reads files and uses MCP tools, and asks before it uses a tool that can change data. *Only chat* talks and opens the web pages you link to, and costs the least.
+- **Chats in a project** work on the files in the folder with the Claude Agent SDK. The AI can work on its own, ask before edits, or plan first.
 
-**แชตยาว** ส่วนต้นถูกย่อเป็นสรุปเองก่อนที่โมเดลจะเต็ม ทั้งโมเดลใหญ่และโมเดลเล็กในเครื่อง (ลองถึง 32,000 โทเค็น) · ตั้งแต่ครึ่งทาง ข้างชื่อโมเดลมี *ความจำแชต …%* กดเพื่อย่อทันที คำตอบต่อไปจะถูกลงและเร็วขึ้น แต่ AI จำรายละเอียดได้น้อยลง · ข้อความเดิมยังอยู่ให้อ่านครบ
+In a project, commands run in a sandbox without asking. They can read this computer, change only the folder of the project and `/tmp`, and reach only web servers on this computer and package registries. In every mode, Kit still asks about what can't be taken back (such as `git push`, `git reset --hard` or deleting a whole folder), what leaves the folder or the sandbox, and commands that name files with passwords. A command that you allow runs with all the rights of your account. Windows has no sandbox, so there Kit asks before it runs a command, except for simple ones that only read or write files in the project.
 
-**ตรวจงาน** ปุ่มใต้คำตอบล่าสุดที่แก้ไฟล์ ให้ AI อีกตัวที่ไม่เห็นแชตนี้ตรวจงานด้วยสายตาใหม่ แล้วแก้ข้อที่ผิดจริง · ใช้โมเดลเดียวกับแชต หรือเลือกตัวที่เก่งกว่าใน *ตั้งค่า → เครื่องมือของ AI*
+**Type while the AI is working.** Your message reaches the AI at its next step, without stopping the work. If it arrives just as the AI finishes, the AI reads it and goes on.
 
-ปุ่มลัด: `Ctrl+N` แชตใหม่ · `Ctrl+K` ค้นหา · `Ctrl+B` ซ่อนรายการ · `Ctrl+M` เลือกโมเดล · `Ctrl+,` ตั้งค่า · `Esc` หยุด
+**Long chats.** The first part of a chat is summarized before the model is full, for large models and for small ones on your computer (tried down to 32,000 tokens). From halfway, *Chat memory …%* appears next to the name of the model. Click it to summarize right away: the next answers are cheaper and faster, but the AI remembers fewer details. You can still read every message.
 
-## ไฟล์ที่ใช้ได้
+**Check the work.** This button below the last answer that changed files has a second AI, which hasn't seen the chat, look at the work with fresh eyes and fix what is really wrong. It uses the model of the chat, or a better one that you choose in *Settings → Tools of the AI*.
 
-แนบด้วยปุ่มคลิป วาง หรือลากมาใส่ · ในโปรเจ็ค AI เปิดไฟล์เหล่านี้ในโฟลเดอร์เองได้
+Shortcuts: `Ctrl+N` new chat · `Ctrl+K` search · `Ctrl+B` hide the list · `Ctrl+M` choose a model · `Ctrl+,` settings · `Esc` stop
 
-| ไฟล์ | ส่งให้ AI อย่างไร |
+## Files it can read
+
+Attach them with the paperclip, paste them, or drop them in. In a project, the AI opens such files in the folder by itself.
+
+| File | What the AI gets |
 |---|---|
-| รูป (PNG, JPEG, WebP, GIF และแบบอื่นที่เบราว์เซอร์เปิดได้) | เป็นภาพ ต้องใช้โมเดลที่ดูรูปได้ |
-| PDF | ข้อความ · หน้าที่ไม่มีข้อความ เช่น เอกสารสแกน ส่งเป็นภาพ |
-| Word `.docx`, Excel `.xlsx`, PowerPoint `.pptx` | ข้อความพร้อมหัวข้อ ตาราง และเชิงอรรถ กับรูปในไฟล์ |
-| `.doc` `.xls` `.ppt` `.odt` `.ods` `.odp` `.rtf` | แปลงด้วย LibreOffice ก่อน |
-| Markdown, โค้ด, CSV และไฟล์ข้อความอื่น | ตามที่เป็น (UTF-8, UTF-16 และภาษาไทยแบบ windows-874) |
+| Pictures (PNG, JPEG, WebP, GIF and others that a browser can open) | The picture. The model must be able to see |
+| PDF | The text. Pages without text, such as scans, are sent as pictures |
+| Word `.docx`, Excel `.xlsx`, PowerPoint `.pptx` | The text with headings, tables and footnotes, and the pictures in the file |
+| `.doc` `.xls` `.ppt` `.odt` `.ods` `.odp` `.rtf` | Converted by LibreOffice first |
+| Markdown, code, CSV and other text files | As they are (UTF-8, UTF-16 and Thai in windows-874) |
 
-ภาพจากเอกสารส่งไม่เกิน 10 ภาพ และข้อความไม่เกิน 290 KB ต่อไฟล์ ถ้าตัดส่วนใดออก Kit บอกทั้งคุณและ AI
+At most 10 pictures from a document and 290 KB of text from each file are sent. If anything is left out, Kit tells both you and the AI.
 
-บันทึกทั้งแชต (มุมขวาบน) หรือคำตอบเดียว (ใต้คำตอบ) เป็น PDF, Word หรือ Markdown ได้
+You can save a whole chat (top right) or one answer (below it) as PDF, Word or Markdown.
 
-## รูปในแชต
+## Pictures in the chat
 
-รูปที่ AI สร้าง ดู หรือได้จากคำสั่ง (เช่น ภาพหน้าจอจากการทดสอบ) แสดงใต้ขั้นตอนนั้น กดเพื่อดูใหญ่ บันทึก หรือแนบถามต่อ · แชตเก็บสำเนาไว้ รูปจึงยังอยู่แม้ไฟล์จริงถูกเขียนทับหรือลบ
+Pictures that the AI makes, looks at or gets from a command, such as screenshots of a test, appear below that step. Click one to see it large, save it, or attach it to your next question. The chat keeps a copy, so the picture stays even if the file is overwritten or deleted.
 
-- **คลังรูปตัวอย่าง** 445 รูปใน 22 หมวด อยู่ใน `pictures/` ใช้ในเว็บของลูกค้าได้ ไม่มีค่าใช้จ่าย · บอก AI ว่าต้องการรูปแบบไหน มันค้นแล้วคัดลอกเข้าโปรเจ็คให้ · เพิ่มรูปเองได้: วางไฟล์ใน `images/` กับ `thumbs/` (กว้าง 480) แล้วเพิ่มรายการใน `catalog.json`
-- **สร้างและแก้รูป** ผ่าน OpenRouter ราว $0.01 ต่อรูป เลือกโมเดลหรือปิดได้ใน *ตั้งค่า → เครื่องมือของ AI* · ในโปรเจ็คบันทึกเป็นไฟล์โดยไม่เขียนทับของเดิม · โหมดถามก่อนแก้จะถามก่อน และหนึ่งคำตอบสร้างได้ไม่เกิน 10 รูป
+- **A library of sample pictures**: 445 pictures in 22 categories, in `pictures/`. You can use them on websites of your customers at no cost. Tell the AI what kind of picture you need, and it finds one and copies it into the project. To add your own, put files in `images/` and `thumbs/` (480 wide) and add them to `catalog.json`, with a title in both languages.
+- **Make and edit pictures** through OpenRouter, about $0.01 each. Choose the model or turn it off in *Settings → Tools of the AI*. In a project they are saved as files and never overwrite one. The mode that asks before edits asks here too, and one answer can make at most 10.
 
-## ทดสอบหน้าเว็บ
+## Test web pages
 
-ในโปรเจ็ค AI มีคำสั่งสองตัวที่ใช้ใน sandbox ได้โดยไม่ต้องถาม และโปรเจ็คไม่ต้องติดตั้งอะไร · เบราว์เซอร์ดาวน์โหลดเองเมื่อใช้ครั้งแรก หรือกดดาวน์โหลดก่อนใน *ตั้งค่า → เกี่ยวกับ Kit* · ใช้ในเทอร์มินัลของ Kit เองได้ด้วย
+In a project, the AI has two commands that work in the sandbox without asking, with nothing to install in the project. The browser is downloaded the first time it's needed, or earlier from *Settings → About Kit*. Both also work in the terminal of Kit.
 
-- `kit-look <ที่อยู่>` เปิดหน้าเว็บ แล้วบอกเนื้อหา ข้อผิดพลาดของสคริปต์ request ที่ล้มเหลว และถ่ายภาพหน้าจอ (`--phone` `--dark` `--whole` `--click <selector>` `--wait <selector>`)
-- `kit-e2e` รันเทสต์ Playwright ใน `e2e/*.spec.js` หรือ `.ts` ของโปรเจ็ค · `page.goto('.')` เปิดที่อยู่เว็บที่ตั้งไว้ในโปรเจ็ค
+- `kit-look <address>` opens a page and reports its text, script errors and failed requests, and takes pictures (`--phone` `--dark` `--whole` `--click <selector>` `--wait <selector>`)
+- `kit-e2e` runs the Playwright tests in `e2e/*.spec.js` or `.ts` of the project. `page.goto('.')` opens the web address set for the project
 
-ภาพหน้าจออยู่ใน `/tmp/kit-look` และ `/tmp/kit-e2e` ไม่ปนกับไฟล์ของโปรเจ็ค
+The pictures go to `/tmp/kit-look` and `/tmp/kit-e2e`, away from the files of the project.
 
-## โมเดล
+## Models
 
-ปุ่มชื่อโมเดลใต้ช่องพิมพ์เปิดรายการทั้งหมดพร้อมราคา: ค้นหา เรียงตามความเก่ง ราคา หรือความใหม่ กรองเฉพาะที่ดูรูปได้หรือฟรี และติดดาวตัวที่ใช้ประจำ · โมเดลที่ไม่อยู่ในรายการ พิมพ์ชื่อเต็มแล้วกด Enter
+The button with the name of the model, below the text box, opens the list of all models with their prices. Search it, sort it by how smart, cheap or new they are, show only those with vision or the free ones, and star your favorites. For a model that isn't in the list, type its full name and press Enter.
 
-*ตั้งค่า → ผู้ให้บริการโมเดล* ใช้หลายเจ้าพร้อมกันได้:
+Under *Settings → Model providers* you can use several at once:
 
-- **OpenRouter** คีย์เดียวใช้ได้หลายร้อยโมเดล และบอกค่าใช้จ่ายจริง
-- **คีย์ตรงของแต่ละเจ้า** Anthropic, OpenAI, Google, DeepSeek, Z.ai, Moonshot, MiniMax, xAI, Mistral, Groq
-- **ในเครื่องนี้** Ollama กับ LM Studio หาเจอเองเมื่อเปิดอยู่ · Ollama ตัดข้อความที่เกิน 4,096 โทเค็นเป็นค่าเริ่มต้น ถ้าจะให้อ่านไฟล์หรือทำงานในโปรเจ็ค ตั้ง `OLLAMA_CONTEXT_LENGTH=32768` ขึ้นไปก่อนเปิด Ollama
-- **ที่อยู่อื่น** ที่เข้ากันได้กับ OpenAI (Chat Completions) หรือ Anthropic (Messages)
+- **OpenRouter**: one key for hundreds of models, and it reports the real cost
+- **Keys from the companies themselves**: Anthropic, OpenAI, Google, DeepSeek, Z.ai, Moonshot, MiniMax, xAI, Mistral, Groq
+- **On this computer**: Ollama and LM Studio are found when they are running. By default, Ollama cuts off everything beyond 4,096 tokens. To read files or work in a project, set `OLLAMA_CONTEXT_LENGTH=32768` or more before you start Ollama
+- **Another address** that works like OpenAI (Chat Completions) or Anthropic (Messages)
 
-ค่าใช้จ่ายของเจ้าอื่นคิดจากจำนวนโทเค็นกับราคาที่ OpenRouter ประกาศ จึงเป็นค่าประมาณ · งานในโปรเจ็คต้องใช้โมเดลที่เรียกเครื่องมือได้
+Costs of other providers are worked out from the number of tokens and the prices that OpenRouter publishes, so they are estimates. Work in projects needs a model that can call tools.
 
-*ตั้งค่า → ค่าใช้จ่าย* ดูยอดตามเดือน โปรเจ็ค และโมเดล และตั้ง **วงเงินต่อเดือน** ได้ · เมื่อใช้ครบ Kit หยุดส่งคำขอที่มีค่าใช้จ่าย ทั้งแชต ค้นเว็บ และสร้างรูป จนขึ้นเดือนใหม่หรือเพิ่มวงเงิน
+*Settings → Costs* shows what you spent by month, project and model, and lets you set a **limit for each month**. When it's spent, Kit stops sending anything that costs money (chats, web searches, pictures) until the next month, or until you raise it.
 
-## MCP และเครื่องมือของ AI
+## MCP and the tools of the AI
 
-โมเดลไม่รู้เรื่องที่อยู่แต่ในทีมของคุณ **[goragodwiriya/mcp](https://github.com/goragodwiriya/mcp)** คือคลังความรู้ส่วนตัวที่ผู้พัฒนา Kit ใช้คู่กัน: เก็บความรู้ ตัวอย่างโค้ด และความจำของแต่ละโปรเจ็ค อ่านฐานข้อมูล MySQL/MariaDB และรู้จัก Now.js กับ Kotchasan · เป็นโปรแกรมแยก ไม่บังคับ ติดตั้งตามคู่มือของมันแล้ววาง JSON นี้ใน *ตั้งค่า → MCP → เพิ่มเซิร์ฟเวอร์ MCP*
+A model doesn't know what only your team knows. **[goragodwiriya/mcp](https://github.com/goragodwiriya/mcp)** is the personal knowledge base that the author of Kit uses with it. It keeps knowledge, code examples and a memory for each project, reads MySQL and MariaDB databases, and knows Now.js and Kotchasan. It's a separate program, and Kit works without it. Install it with its own guide, then paste this JSON into *Settings → MCP → Add an MCP server*:
 
 ```json
 {"mcpServers": {"personal-kb": {"command": "php", "args": ["/home/you/mcp/server.php"]}}}
 ```
 
+*Settings → MCP* takes programs on this computer and servers with a web address, or JSON from the guide of a server. Servers in `~/.claude.json` work right away. Tools that can change data are asked about until you let them run without asking. Servers that need you to sign in (OAuth, such as Notion and Linear) have a *Sign in* button that opens your browser. Services that don't let programs register themselves, such as GitHub, need an OAuth app and its Client ID, or a token in a header. Tokens are encrypted on this computer, renew themselves and never reach the AI.
 
-*ตั้งค่า → MCP* เพิ่มเซิร์ฟเวอร์ได้ทั้งแบบโปรแกรมในเครื่องและที่อยู่เว็บ หรือวาง JSON จากคู่มือของเซิร์ฟเวอร์ · เซิร์ฟเวอร์ใน `~/.claude.json` ใช้ได้เลย · เครื่องมือที่แก้ข้อมูลได้จะถามก่อน จนกว่าจะเลือกให้ใช้ได้โดยไม่ต้องถาม · เซิร์ฟเวอร์ที่ต้องเข้าสู่ระบบ (OAuth เช่น Notion, Linear) มีปุ่ม *เข้าสู่ระบบ* เปิดเบราว์เซอร์ให้อนุญาต · บริการที่ไม่ให้ลงทะเบียนเอง เช่น GitHub ต้องสร้าง OAuth app แล้วใส่ Client ID หรือใส่ token ใน Header · token เข้ารหัสไว้ในเครื่อง ต่ออายุเอง และไม่ถึง AI
+Under *Settings → Tools of the AI*, turn web search (about $0.006 a time through OpenRouter, also when you chat with a model of another provider) and pictures on or off, choose the model that checks the work, and add websites that commands in the sandbox may reach.
 
-*ตั้งค่า → เครื่องมือของ AI* เปิดหรือปิดการค้นเว็บ (ครั้งละราว $0.006 ผ่าน OpenRouter แม้จะคุยกับโมเดลของเจ้าอื่น) และการสร้างรูป เลือกโมเดลที่ตรวจงาน และเพิ่มเว็บที่คำสั่งใน sandbox ต่อได้
+## The panel beside the chat (projects only)
 
-## แผงข้างแชต (เฉพาะโปรเจ็ค)
+- **Files** (`Ctrl+E`): search, open and edit files (`Ctrl+S` saves). If the AI or another program changes the same file, Kit loads the new version, or asks first when you have changes that aren't saved.
+- **Git** (`Ctrl+G`): see what changed, choose files and commit, commit and push, or let the AI commit. Pull and push, with the number of commits you are ahead or behind. Switch, make and merge branches. The `…` menu has stash, undo the last commit (while it isn't pushed), discard the changes of the chosen files, and connect to a git server. When a command fails, the panel says what to do next, or click *Ask the AI* to have it solved. Kit doesn't ask for the password of a git server itself. If you never signed in, run `git push` once in the terminal.
+- **Terminal** (`` Ctrl+` ``): one for each project, with all your rights and outside the sandbox. The AI can't see or use it until you click *Ask the AI about this*. Copy and paste with `Ctrl+Shift+C` and `Ctrl+Shift+V`.
 
-- **ไฟล์** (`Ctrl+E`) ค้นหา เปิด และแก้ไฟล์ (`Ctrl+S` บันทึก) · ถ้า AI หรือโปรแกรมอื่นแก้ไฟล์เดียวกัน จะโหลดของใหม่ให้ หรือถามก่อนเมื่อคุณมีสิ่งที่ยังไม่ได้บันทึก
-- **Git** (`Ctrl+G`) ดูสิ่งที่เปลี่ยน เลือกไฟล์แล้ว commit หรือให้ AI commit ให้ · ไม่มีปุ่ม push และปุ่มทิ้งการแก้ ใช้เทอร์มินัล
-- **เทอร์มินัล** (`` Ctrl+` ``) หนึ่งตัวต่อโปรเจ็ค รันด้วยสิทธิ์เต็มของคุณ ไม่ได้อยู่ใน sandbox · AI ไม่เห็นและใช้ไม่ได้ จนกว่าคุณจะกด *ถาม AI เรื่องนี้* · คัดลอก/วางด้วย `Ctrl+Shift+C` / `Ctrl+Shift+V`
+## Where your data is
 
-## ข้อมูลอยู่ที่ไหน
+In `~/.config/Kit`, or `%APPDATA%\Kit` on Windows (change it with `KIT_HOME`). `kit.db` holds chats, costs and settings, `files/` the attached files and pictures, and `claude/` the memory of Claude Code. API keys and the settings and sign-ins of MCP are encrypted with the keyring of the desktop or of Windows. On a computer without a keyring, keys are kept as plain text in `kit.db`, which only your account can read.
 
-`~/.config/Kit` หรือ `%APPDATA%\Kit` บน Windows (เปลี่ยนด้วย `KIT_HOME`): `kit.db` เก็บแชต ค่าใช้จ่าย และค่าตั้ง · `files/` ไฟล์ที่แนบและรูปในแชต · `claude/` ความจำของ Claude Code · คีย์ API ค่าตั้งและการเข้าสู่ระบบของ MCP เข้ารหัสด้วย keyring ของเดสก์ท็อปหรือของ Windows ถ้าเครื่องไม่มี keyring คีย์จะเก็บเป็นข้อความธรรมดาใน `kit.db` ซึ่งอ่านได้เฉพาะบัญชีของคุณ
+In *Settings → Backup*, choose a folder, and once a day Kit copies your chats, costs, settings and pictures there. It keeps the last 14 days, and you can restore a copy from the same page. The copies hold no API keys, MCP settings or sign-ins.
 
-*ตั้งค่า → ข้อมูลสำรอง* เลือกโฟลเดอร์ แล้ว Kit ทำสำเนาแชต ค่าใช้จ่าย ค่าตั้ง และรูปวันละครั้ง เก็บย้อนหลัง 14 วัน กู้คืนได้จากหน้าเดียวกัน · ในสำเนาไม่มีคีย์ API ค่าตั้งของ MCP และการเข้าสู่ระบบ
+What you type, the files the AI reads and the results of commands go to the provider of the model you chose (and through OpenRouter if you use an OpenRouter key). A model on your computer sends nothing out, except for the words of a web search.
 
-สิ่งที่พิมพ์ ไฟล์ที่ AI อ่าน และผลของคำสั่ง ถูกส่งไปที่ผู้ให้บริการของโมเดลที่เลือก (และผ่าน OpenRouter ถ้าใช้คีย์ของ OpenRouter) · โมเดลที่รันในเครื่องไม่ส่งอะไรออกไป ยกเว้นคำที่ใช้ค้นเว็บ
+## How it is built
 
-## โครงสร้าง
+Electron and TypeScript, with the Claude Agent SDK as the part that reads and edits files.
 
-Electron + TypeScript ใช้ Claude Agent SDK เป็นส่วนที่อ่านและแก้ไฟล์
-
-| ไฟล์ | หน้าที่ |
+| File | What it does |
 |---|---|
-| `src/main/main.ts` | หน้าต่าง คีย์ และคำสั่งทั้งหมดที่หน้าจอเรียกได้ |
-| `src/main/relay.ts` | คั่นระหว่าง Claude Code กับผู้ให้บริการโมเดลใน `127.0.0.1`: คีย์ไม่ถึง AI และคำสั่งที่มันรัน และเก็บค่าใช้จ่ายทุก request |
-| `src/main/providers.ts`, `src/main/translate.ts` | ผู้ให้บริการ รายชื่อโมเดลและราคา และการแปล Messages เป็น Chat Completions |
-| `src/main/secrets.ts` | คีย์และค่าตั้งที่เข้ารหัส |
-| `src/main/claude.ts` | ดาวน์โหลด Claude Code จาก npm และตรวจว่าตรงกับต้นฉบับ |
-| `src/main/backup.ts` | สำเนาข้อมูลทุกวัน และการกู้คืน |
-| `src/main/documents.ts`, `src/main/zip.ts` | อ่าน Word, Excel, PowerPoint และไฟล์ Office แบบเก่า |
-| `src/main/websearch.ts`, `src/main/drawing.ts` | ค้นเว็บและสร้างรูปผ่าน OpenRouter |
-| `src/main/browser.ts`, `bin/`, `browser/` | เบราว์เซอร์สำหรับทดสอบ และคำสั่ง `kit-look` กับ `kit-e2e` |
-| `pictures/` | คลังรูปตัวอย่างกับ `catalog.json` |
+| `src/main/main.ts` | The window, the keys, and everything the screens can ask for |
+| `src/main/relay.ts` | Stands between Claude Code and the model providers on `127.0.0.1`: keys never reach the AI or the commands it runs, and the cost of every request is kept |
+| `src/main/providers.ts`, `src/main/translate.ts` | The providers, the list of models and prices, and the translation from Messages to Chat Completions |
+| `src/main/secrets.ts` | Encrypted keys and settings |
+| `src/main/claude.ts` | Downloads Claude Code from npm and checks that it matches the original |
+| `src/main/backup.ts` | The daily copy, and restoring one |
+| `src/main/documents.ts`, `src/main/zip.ts` | Read Word, Excel, PowerPoint and older Office files |
+| `src/main/websearch.ts`, `src/main/drawing.ts` | Web search and pictures through OpenRouter |
+| `src/main/browser.ts`, `bin/`, `browser/` | The browser for tests, and the commands `kit-look` and `kit-e2e` |
+| `pictures/` | The library of sample pictures and its `catalog.json` |
 | `src/main/store.ts` | SQLite (`node:sqlite`) |
-| `src/main/engine/` | แชต การขออนุมัติ sandbox โปรเจ็ค เซิร์ฟเวอร์ MCP เครื่องมือของ Kit เอง รูปในแชต และตัวจับโมเดลที่ทำขั้นเดิมซ้ำ |
-| `src/main/workspace.ts`, `src/main/terminals.ts` | ไฟล์ git และเทอร์มินัลของแผงข้างแชต |
-| `src/main/pdftext.ts`, `src/ui/pdf.ts` | อ่าน PDF ด้วย Poppler หรือ PDF.js |
-| `src/ui/` | หน้าจอ ไม่ใช้เฟรมเวิร์ก · `models.ts` ตัวเลือกโมเดล `settings.ts` หน้าตั้งค่า · `tools.ts` แผงข้างแชต `editor.ts` (CodeMirror) และ `terminal.ts` (xterm.js) โหลดเมื่อเปิดใช้ |
-| `src/shared/types.ts` | สิ่งที่หน้าจอกับโปรแกรมส่งหากัน |
+| `src/main/engine/` | Chats, approvals, the sandbox, projects, MCP servers, Kit's own tools, pictures in chats, and what catches a model that repeats the same step |
+| `src/main/workspace.ts`, `src/main/git.ts`, `src/main/terminals.ts` | The files, Git and terminal of the panel |
+| `src/main/pdftext.ts`, `src/ui/pdf.ts` | Read PDF files with Poppler or PDF.js |
+| `src/ui/` | The screens, without a framework. `models.ts` the list of models, `settings.ts` the settings, `tools.ts` and `git.ts` the panel. `editor.ts` (CodeMirror) and `terminal.ts` (xterm.js) are loaded when they are used |
+| `src/shared/types.ts` | What the screens and the program send each other |
+| `src/shared/words.ts` | English and Thai |
 
 ```bash
-npm run check                  # ตรวจชนิดข้อมูล
-npm test                       # ใช้โมเดลจำลอง ไม่เสียเงิน (ต้องมีเบราว์เซอร์สำหรับทดสอบแล้ว)
-xvfb-run -a npm run test:app   # เปิดแอปจริงบนจอเสมือน (KIT_SHOTS=โฟลเดอร์ เก็บภาพหน้าจอ)
+npm run check                  # checks the types
+npm test                       # uses a pretend model and costs nothing (needs the browser for tests)
+xvfb-run -a npm run test:app   # opens the real app on a virtual screen (KIT_SHOTS=folder keeps pictures)
 ```
 
-GitHub Actions ทดสอบทุกครั้งที่ push ทั้งบน Linux และ Windows แล้วติดตั้งและใช้ตัวติดตั้งจริงของทั้งสองระบบ (`test/packed.mjs`) · ออกรุ่นใหม่: แก้ `version` ใน `package.json` กับ `.github/release.md` แล้ว push tag `v<รุ่น>`
+Every text on the screens needs both languages: `tr('ไทย', 'English')` in the code and `{{ไทย|English}}` in `src/ui/index.html`. `npm test` fails when one is missing. Try the other language with `KIT_LANG=th npm start`.
 
-## สัญญาอนุญาต
+GitHub Actions tests every push on Linux and Windows, then installs and uses the real installers of both systems (`test/packed.mjs`). For a new version, change `version` in `package.json` and `.github/release.md`, then push the tag `v<version>`.
 
-โค้ดของ Kit ใช้ [MIT](LICENSE) · Kit เป็นโปรเจ็คอิสระ ไม่ได้จัดทำหรือรับรองโดย Anthropic · Claude Code และ Claude Agent SDK เป็นของ Anthropic และใช้ตาม[เงื่อนไขของ Anthropic](https://code.claude.com/docs/en/legal-and-compliance) · ตัวอักษร Anuphan ในหน้าแนะนำใช้ [OFL 1.1](docs/site/OFL-Anuphan.txt)
+## License
+
+The code of Kit is under the [MIT](LICENSE) license. Kit is an independent project, neither made nor endorsed by Anthropic. Claude Code and the Claude Agent SDK belong to Anthropic and are used under [its terms](https://code.claude.com/docs/en/legal-and-compliance). The Anuphan font on the project page is under the [OFL 1.1](docs/site/OFL-Anuphan.txt).
