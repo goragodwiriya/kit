@@ -757,7 +757,7 @@ class Chat {
         prompt: (async function* () {
           await finished;
         })(),
-        options: {...this.owner.options(this, 'none'), resumeSessionAt: undefined, mcpServers: {}, permissionMode: 'default'}
+        options: {...await this.owner.options(this, 'none'), resumeSessionAt: undefined, mcpServers: {}, permissionMode: 'default'}
       });
       try {
         files = await live.rewindFiles(turn, {dryRun: true});
