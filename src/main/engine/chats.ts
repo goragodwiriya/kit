@@ -201,7 +201,8 @@ export class Chats {
     };
   }
 
-  async options(chat: Chat, password: string): Promise<Options> {
+  /** password: for the model, toolsPassword: for MCP servers that the person signed in to */
+  async options(chat: Chat, password: string, toolsPassword: string): Promise<Options> {
     const {o, sandbox} = this;
     const {project, mode, model} = chat.row;
     const {memory, folder} = chat;
@@ -244,7 +245,7 @@ export class Chats {
       },
       settingsDelivery: 'initialize',
       tools: TOOLS[mode] || PROJECT_TOOLS,
-      mcpServers: {...(mode === 'chat' ? {} : await o.servers.configs({url: o.relay.url, password})), ...own},
+      mcpServers: {...(mode === 'chat' ? {} : await o.servers.configs({url: o.relay.url, password: toolsPassword})), ...own},
       strictMcpConfig: true,
       includePartialMessages: true,
       enableFileCheckpointing: !!project,
@@ -444,10 +445,11 @@ class Chat {
     let stderr = '';
     this.tag = [row.id, body.turn, row.project].join('\n');
     const password = relay.open(this.tag);
+    const toolsPassword = relay.open('');
     let result: Extract<SDKMessage, {type: 'result'}> | null = null;
     const text = {part: -1};
     try {
-      const options = await owner.options(this, password);
+      const options = await owner.options(this, password, toolsPassword);
       live = owner.o.query({
         prompt: prompt(),
         options: {
@@ -517,6 +519,7 @@ class Chat {
     } finally {
       finish();
       relay.shut(password);
+      relay.shut(toolsPassword);
       if (sandbox) sweep(row.project);
     }
     if (this.stopped) return;
@@ -757,7 +760,7 @@ class Chat {
         prompt: (async function* () {
           await finished;
         })(),
-        options: {...await this.owner.options(this, 'none'), resumeSessionAt: undefined, mcpServers: {}, permissionMode: 'default'}
+        options: {...await this.owner.options(this, 'none', 'none'), resumeSessionAt: undefined, mcpServers: {}, permissionMode: 'default'}
       });
       try {
         files = await live.rewindFiles(turn, {dryRun: true});

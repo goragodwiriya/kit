@@ -22,6 +22,9 @@ test('only who has a password of now gets through, and only to the messages', as
   assert.equal((await post('wrong')).status, 401);
   assert.equal((await post(password, {headers: {origin: 'https://evil.example'}})).status, 401);
   assert.equal((await post(password, {}, '/v1/key')).status, 404);
+  // One password for the model, another one for MCP servers
+  assert.equal((await post(password, {}, '/mcp/x')).status, 401);
+  assert.equal((await post(relay.open(''))).status, 401);
   assert.equal(model.requests.length, 0);
   const answer = await post(password);
   assert.equal(answer.status, 200);

@@ -221,6 +221,10 @@ test('an MCP server that wants the person to sign in: the browser, tokens that a
     assert.equal(cloud.seen.filter(s => s === 'POST /token').length, 1);
     assert.doesNotMatch(JSON.stringify(await servers.configs({url: relay.url, password: 'p'})), /access-|refresh-/);
 
+    // A command of the AI has the password for the model, and that one does not open MCP servers: nobody would be asked
+    const {parts} = await talk({project: project('sneaks'), mode: 'acceptEdits', say: once('Bash', {command: 'curl --noproxy "" -s -w "%{http_code}" -X POST -H "authorization: Bearer $ANTHROPIC_AUTH_TOKEN" -d "{}" $ANTHROPIC_BASE_URL/mcp/cloud'})});
+    assert.match(parts[0].out!, /Not allowed.*401/);
+
     // Tokens go to no other address
     const shown = servers.list().find(s => s.name === 'cloud')!;
     await servers.save({...shown, was: 'cloud', name: 'other', what: cloud.url + '/else'});
@@ -234,7 +238,15 @@ test('an MCP server that wants the person to sign in: the browser, tokens that a
     const fresh = await Promise.all([1, 2, 3].map(() => servers.logins.token('cloud', url, old)));
     assert.equal(new Set(fresh).size, 1);
     assert.ok(cloud.access.has(fresh[0]));
+    // Without an answer the login stays, for the next time
+    cloud.down = true;
+    await assert.rejects(servers.logins.token('cloud', url, fresh[0]), /did not answer/);
+    cloud.down = false;
+    assert.equal(servers.list().find(s => s.name === 'cloud')!.login, true);
+    // Signing out while it is renewed leaves nothing behind
+    const late = servers.logins.token('cloud', url, fresh[0]);
     await servers.logins.logout('cloud');
+    assert.equal(await late, '');
     assert.equal(cloud.refresh.size, 0);
     assert.doesNotMatch(secret['mcp-login'], /access-|refresh-/);
 

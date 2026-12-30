@@ -68,7 +68,7 @@ export class Servers {
     return Object.fromEntries(await Promise.all(this.active().map(async ([name, c]): Promise<[string, McpServerConfig]> => {
       if (!c.url || !this.logins.has(name, c.url)) return [name, c];
       if (c.type === 'sse') { // it tells its own address for the requests, so they cannot go through the relay
-        return [name, {...c, headers: {...c.headers, Authorization: `Bearer ${await this.logins.token(name, c.url)}`}} as McpServerConfig];
+        return [name, {...c, headers: {...c.headers, Authorization: `Bearer ${await this.logins.token(name, c.url).catch(() => '')}`}} as McpServerConfig];
       }
       return [name, {...c, url: `${way.url}/mcp/${encodeURIComponent(name)}`, headers: {Authorization: `Bearer ${way.password}`}} as McpServerConfig];
     })));

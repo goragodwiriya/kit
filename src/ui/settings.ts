@@ -218,6 +218,7 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
       const data = Object.fromEntries(new FormData(form)) as Record<string, string>;
       run(call('saveServer', {was: form.dataset.was!, name: data.name.trim(), type: data.type as Server['type'], what: data.what, secrets: data.secrets}).then(async () => {
         states = states.filter(s => s.name !== data.name.trim());
+        hands.delete(form.dataset.was!);
         await renamed(form.dataset.was!, data.name.trim());
         await mcp();
         at.querySelector<HTMLDetailsElement>('.card[data-name=""]')!.open = false;

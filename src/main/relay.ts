@@ -108,7 +108,11 @@ export class Relay {
     return `http://127.0.0.1:${(this.server.address() as AddressInfo).port}`;
   }
 
-  /** A password for the requests of one answer. Give it back with shut() */
+  /**
+   * A password for the requests of one answer. Give it back with shut(). Without a tag it is for the MCP servers, and
+   * for nothing else; one with a tag is only for the model. Commands of the AI see that one in their environment:
+   * they must not reach MCP servers with it, since nobody would be asked
+   */
   open(tag: string): string {
     const password = randomBytes(24).toString('base64url');
     this.tags.set(password, tag);
@@ -126,8 +130,8 @@ export class Relay {
     }
     const url = new URL(request.url || '/', 'http://relay');
     const [, server] = /^\/mcp\/([^/]+)$/.exec(url.pathname) || [];
+    if (!tag !== !!server) return fail(response, 401, 'Not allowed');
     if (server && this.o.mcp) return this.o.mcp(decodeURIComponent(server), request, response);
-    if (!tag) return fail(response, 401, 'Not allowed'); // looks at MCP servers only
     if (request.method !== 'POST' || !PATHS.has(url.pathname)) {
       return fail(response, 404, 'Not found');
     }

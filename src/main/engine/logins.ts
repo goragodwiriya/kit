@@ -8,6 +8,7 @@ import https from 'node:https';
 import {randomBytes} from 'node:crypto';
 import type {AddressInfo} from 'node:net';
 import {auth, extractWWWAuthenticateParams, type OAuthClientProvider, type OAuthDiscoveryState} from '@modelcontextprotocol/sdk/client/auth.js';
+import type {OAuthError} from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type {OAuthClientInformationMixed, OAuthTokens} from '@modelcontextprotocol/sdk/shared/auth.js';
 import {Refused} from './projects.ts';
 
@@ -45,7 +46,7 @@ export class Logins {
   private kept: Record<string, Login> | null = null;
   private writing: Promise<void> = Promise.resolve();
   private waiting: AbortController | null = null;
-  private readonly renewing = new Map<string, Promise<string>>();
+  private readonly renewing = new Map<Login, Promise<string>>();
 
   constructor(secrets: Logins['secrets'], browse: (url: string) => void) {
     this.secrets = secrets;
@@ -80,7 +81,7 @@ export class Logins {
     const {signal} = waiting;
     const old = this.of(name, url);
     const login: Login = given ? {url, port: PORT, client: {client_id: given.id, ...(given.secret ? {client_secret: given.secret} : {})}, given: true}
-      : {url, port: old?.port || PORT, ...(old?.client ? {client: old.client, ...(old.given ? {given: true as const} : {})} : {})};
+      : {url, port: PORT, ...(old?.given ? {client: old.client, given: true} : {})}; // a service may have forgotten a client that registered itself
     const state = randomBytes(24).toString('base64url');
     const {promise: allowed, resolve, reject} = Promise.withResolvers<string>();
     allowed.catch(() => {});
@@ -101,7 +102,6 @@ export class Logins {
     try {
       await listen(login.port).catch(() => {
         if (login.given) throw new Refused(`พอร์ต ${login.port} มีโปรแกรมอื่นใช้อยู่ ปิดโปรแกรมนั้นก่อน`);
-        delete login.client; // it is registered with the other port
         return listen(0);
       });
       login.port = (server.address() as AddressInfo).port;
@@ -124,7 +124,7 @@ export class Logins {
       return null;
     } catch (e) {
       if (signal.aborted) throw new Refused('');
-      throw e instanceof Refused ? e : new Refused(`เข้าสู่ระบบไม่ได้: ${(e as Error).message.slice(0, 300)}`);
+      throw e instanceof Refused ? e : new Refused(`เข้าสู่ระบบไม่ได้: ${((e as Error).message || (e as OAuthError).errorCode || 'ไม่ได้บอกเหตุผล').slice(0, 300)}`);
     } finally {
       clearTimeout(patience);
       server.close();
@@ -139,9 +139,13 @@ export class Logins {
   /** Forgets it, and tells the service so when it wants to know */
   async logout(name: string): Promise<void> {
     if (!Object.hasOwn(this.all, name)) return;
-    const {tokens, client, found} = this.all[name];
+    const login = this.all[name];
     delete this.all[name];
     await this.write();
+    await this.revoke(login);
+  }
+
+  private async revoke({tokens, client, found}: Login): Promise<void> {
     const to = (found?.authorizationServerMetadata as {revocation_endpoint?: string} | undefined)?.revocation_endpoint;
     const token = tokens?.refresh_token || tokens?.access_token;
     if (!to || !token || !client) return;
@@ -157,7 +161,10 @@ export class Logins {
     await this.write();
   }
 
-  /** A token that is still good, '' when the person has to sign in again. refused: one that the server did not take */
+  /**
+   * A token that is still good, '' when the person has to sign in again. refused: one that the server did not take.
+   * @throws Error when it cannot be renewed just now
+   */
   async token(name: string, url: string, refused = ''): Promise<string> {
     const login = this.of(name, url);
     if (!login?.tokens) return '';
@@ -166,23 +173,34 @@ export class Logins {
     if (good) return access_token;
     if (!refresh_token) return refused ? '' : access_token;
     // A refresh token is often good for one time only
-    let work = this.renewing.get(name);
+    let work = this.renewing.get(login);
     if (!work) {
-      work = this.renew(name, login).finally(() => this.renewing.delete(name));
-      this.renewing.set(name, work);
+      work = this.renew(login).finally(() => this.renewing.delete(login));
+      this.renewing.set(login, work);
     }
-    const next = await work;
-    return next === refused ? '' : next;
+    try {
+      const next = await work;
+      return next === refused ? '' : next;
+    } catch (e) {
+      if (refused || login.until! < Date.now()) throw e;
+      return access_token;
+    }
   }
 
-  private async renew(name: string, login: Login): Promise<string> {
+  private async renew(login: Login): Promise<string> {
     const next: Login = {...login};
     const provider = this.provider(next, '', () => {
       throw new Error('The person has to sign in');
     });
     const fetchFn: typeof fetch = (to, init) => fetch(to, {...init, signal: AbortSignal.timeout(ANSWER_MS)});
     await auth(provider, {serverUrl: login.url, fetchFn}).catch(() => {});
-    if (this.all[name] !== login) return ''; // signed out meanwhile
+    const name = Object.keys(this.all).find(n => this.all[n] === login);
+    if (!name) { // signed out meanwhile
+      if (next.tokens !== login.tokens) await this.revoke(next);
+      return '';
+    }
+    // Neither new tokens nor a refusal, which takes the old ones away: the login is still good
+    if (next.tokens === login.tokens) throw new Error('The login of this MCP server could not be renewed: the service did not answer. Try again later.');
     this.all[name] = next;
     await this.write();
     return next.tokens?.access_token || '';

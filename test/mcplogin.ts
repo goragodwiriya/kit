@@ -16,6 +16,8 @@ export interface FakeLogin {
   /** What the person's browser does with the address it is given */
   browse: (url: string) => void;
   deny: boolean;
+  /** The service does not answer as it should */
+  down: boolean;
   close(): void;
 }
 
@@ -59,6 +61,7 @@ export const fakeLogin = async (): Promise<FakeLogin> => {
       response.writeHead(302, {location: to.href}).end();
       return;
     }
+    if (pathname === '/token' && fake.down) return void response.writeHead(503).end();
     if (pathname === '/token') {
       const f = new URLSearchParams(body);
       if (f.get('grant_type') === 'refresh_token') {
@@ -91,7 +94,7 @@ export const fakeLogin = async (): Promise<FakeLogin> => {
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const fake: FakeLogin = {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, closed: false, seconds: 3600, access: new Set(), refresh: new Set(), seen: [], deny: false,
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, closed: false, seconds: 3600, access: new Set(), refresh: new Set(), seen: [], deny: false, down: false,
     browse: url => void fetch(url).then(r => r.text()), // follows it back, as a browser does
     close: () => {
       server.close();
