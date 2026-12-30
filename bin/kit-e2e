@@ -1,0 +1,2 @@
+#!/usr/bin/env node
+import '../browser/e2e.mjs';

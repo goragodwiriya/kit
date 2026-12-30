@@ -1,0 +1,98 @@
+/** The engine as the program sets it up, with a made-up model, for the tests of the chats */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {after, before} from 'node:test';
+import {query} from '@anthropic-ai/claude-agent-sdk';
+import {structuredPatch} from 'diff';
+import {Chats, type EngineOptions} from '../src/main/engine/chats.ts';
+import {Logins} from '../src/main/engine/logins.ts';
+import {Servers} from '../src/main/engine/servers.ts';
+import {Relay} from '../src/main/relay.ts';
+import {Store} from '../src/main/store.ts';
+import type {Ask, Mode, News, Part, Reply} from '../src/shared/types.ts';
+import {webSearch} from '../src/main/websearch.ts';
+import {fakeModel, routeTo, type FakeModel, type Say} from './model.ts';
+
+export let dir: string;
+export let model: FakeModel;
+export let store: Store;
+export let chats: Chats;
+export let servers: Servers;
+export const secret: Record<string, string> = {};
+/** What a test changes */
+export const set = {
+  /** Opens a page of a service that the person signs in to */
+  browse: (() => {}) as (url: string) => void,
+  /** Tokens that the model can take in */
+  window: 200000,
+  draw: null as ReturnType<EngineOptions['draw']>,
+  browser: async (): Promise<void> => {}
+};
+export let relay: Relay;
+let hear: (news: News) => void = () => {};
+
+before(async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-test-'));
+  model = await fakeModel(() => [{text: 'ok'}]);
+  store = new Store(path.join(dir, 'kit.db'));
+  relay = new Relay({route: routeTo(model.url), spent: (tag, usd, by) => chats.spent(tag, usd, by), mcp: (name, request, response) => servers.pass(name, request, response)});
+  await relay.start();
+  const secrets = {get: (name: string) => secret[name] || '', set: async (name: string, value: string) => void (secret[name] = value)};
+  servers = new Servers(secrets, () => store.settings(), new Logins(secrets, url => set.browse(url)));
+  chats = new Chats({
+    home: path.join(dir, 'home'), store, relay, servers, query, structuredPatch, tell: news => hear(news), about: () => ({window: set.window, images: true, tools: true}),
+    root: path.join(import.meta.dirname, '..'), browser: () => set.browser(), draw: () => set.draw,
+    search: () => (text, spent) => webSearch(text, {url: model.url, headers: {}, spent})
+  });
+});
+after(async () => {
+  await chats.close();
+  relay.close();
+  model.close();
+  store.close();
+  fs.rmSync(dir, {recursive: true, force: true});
+});
+
+/** A project with one file */
+export const project = (name: string, mode: Mode = 'acceptEdits', url = ''): string => {
+  const folder = path.join(dir, name);
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, 'a.txt'), 'one\ntwo\n');
+  return chats.projects.save({path: folder, name: '', mode, url}).path;
+};
+
+/** Ask, answer what it asks back, and wait until it is done */
+export const talk = (o: {chat?: string; text?: string; project?: string; mode?: Mode; say: Say; reply?: (ask: Ask) => Omit<Reply, 'ask'>; live?: (chat: string) => void; doing?: (what: string) => void; again?: boolean}) => {
+  const chat = o.chat || randomUUID();
+  model.say = o.say;
+  model.requests.length = 0;
+  return new Promise<{chat: string; done: Extract<News, {type: 'done'}>; asks: Ask[]; parts: Part[]}>((resolve, reject) => {
+    const asks: Ask[] = [];
+    hear = news => {
+      if (news.type === 'live' && news.ask && news.ask.id !== asks.at(-1)?.id) {
+        asks.push(news.ask);
+        chats.get(chat).reply({ask: news.ask.id, ...(o.reply ? o.reply(news.ask) : {allow: true})});
+      }
+      if (news.type === 'live') o.live?.(chat);
+      if (news.type === 'live' && news.doing) o.doing?.(news.doing);
+      if (news.type === 'done') resolve({chat, done: news, asks, parts: news.message?.parts || []});
+    };
+    try {
+      if (o.again) chats.get(chat).retry({model: 'test/model', mode: o.mode || 'chat'});
+      else chats.send({chat, turn: randomUUID(), text: o.text || 'hello', files: [], project: o.project || '', mode: o.mode || 'chat', model: 'test/model'});
+    } catch (e) {
+      reject(e);
+    }
+  });
+};
+/** First a tool, then words */
+export const once = (tool: string, input: Record<string, unknown>): Say => {
+  let used = false;
+  return () => {
+    if (used) return [{text: 'done'}];
+    used = true;
+    return [{tool, input}];
+  };
+};

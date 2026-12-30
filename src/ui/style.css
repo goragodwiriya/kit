@@ -335,6 +335,14 @@ input:not([type=checkbox], [type=radio]), textarea, dialog select {
 .msg:is(:hover, :focus-within) .acts, .acts.is-last {
   opacity: 1;
 }
+.tool.is-named {
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+  width: auto;
+  padding: 0 .5rem;
+  font-size: inherit;
+}
 .acts svg {
   width: .95rem;
   height: .95rem;
@@ -352,6 +360,54 @@ input:not([type=checkbox], [type=radio]), textarea, dialog select {
 .problem span {
   flex: 1 1 14rem;
   overflow-wrap: anywhere;
+}
+/* ---- Pictures ---- */
+.pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+.pictures button {
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: .7rem;
+  background: var(--raise);
+  cursor: zoom-in;
+}
+.pictures button:hover {
+  border-color: var(--main);
+}
+.pictures img {
+  display: block;
+  max-width: 22rem; /* no percent: the button would be as wide as the whole picture */
+  max-height: 15rem;
+}
+.pictures.is-many img {
+  max-width: 11rem;
+  max-height: 8rem;
+}
+img[data-do=picture] {
+  cursor: zoom-in;
+}
+.md img {
+  max-width: min(100%, 34rem);
+  max-height: 24rem;
+  border-radius: .7rem;
+}
+dialog:has(.picture) {
+  width: min(80rem, calc(100vw - 2rem));
+}
+.picture {
+  max-width: 100%;
+  max-height: calc(100vh - 14rem);
+  margin: auto;
+  border-radius: .5rem;
+}
+.path {
+  margin: 0;
+  color: var(--muted);
+  font-size: .87rem;
 }
 /* ---- What was done ---- */
 .work > * {
@@ -718,7 +774,7 @@ input:not([type=checkbox], [type=radio]), textarea, dialog select {
   min-width: 0;
   color: var(--muted);
 }
-#bar select, #model {
+#bar select, #model, #full {
   min-width: 0;
   max-width: 17rem;
   height: 2rem;
@@ -730,7 +786,7 @@ input:not([type=checkbox], [type=radio]), textarea, dialog select {
   font-size: .88rem;
   text-overflow: ellipsis;
 }
-:is(#bar select, #model):hover {
+:is(#bar select, #model, #full):hover {
   background: var(--hover);
 }
 #bar option {

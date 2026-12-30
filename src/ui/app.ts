@@ -23,6 +23,11 @@ const TALK: Mode[] = ['read', 'chat'];
 const WORK: Mode[] = ['acceptEdits', 'default', 'plan'];
 const IDEAS = ['อธิบายว่าโค้ดนี้ทำอะไร:', 'หาบั๊กในโค้ดนี้:', 'เขียนหน้าเว็บที่', 'ช่วยเรียบเรียงข้อความนี้:'];
 const WORK_IDEAS = ['อธิบายโครงสร้างของโปรเจ็คนี้', 'ตรวจการแก้ไขที่ยังไม่ได้ commit', 'หาและแก้บั๊กนี้:', 'เพิ่มความสามารถนี้:'];
+/** Claude Code knows it as a command: the chat becomes a summary */
+const COMPACT = '/compact';
+const REVIEW = 'ให้ reviewer ตรวจงานที่ทำในแชตนี้ด้วยสายตาใหม่ แล้วแก้ข้อที่เป็นปัญหาจริง';
+/** Percent of its memory from which a chat shows how full it is */
+const SHOW_FULL = 50;
 const PREVIEW_SANDBOX = 'allow-scripts allow-forms allow-modals'; // never allow-same-origin; without allow-forms no submit event fires
 
 interface Chat {
@@ -122,13 +127,20 @@ const nodes = new WeakMap<Element, Message>();
 const messageHtml = (m: Message, isLast: boolean): string => {
   const tool = (what: string, name: Icon, title: string): string => `<button type="button" class="tool" data-do="${what}" title="${title}">${icon(name)}</button>`;
   if (m.role === 'user') {
-    const attached = (m.files || []).map(f => (f.kind === 'image' ? `<img src="files/${esc(f.name)}" alt="${esc(f.title)}" title="${esc(f.title)}">` : `<span class="file">${icon('file')}${esc(f.title)}</span>`)).join('');
-    return (attached ? `<div class="attached">${attached}</div>` : '') + (m.text ? `<div class="bubble">${esc(m.text)}</div>` : '')
+    const attached = (m.files || []).map(f => (f.kind === 'image' ? `<img src="files/${esc(f.name)}" alt="${esc(f.title)}" title="${esc(f.title)}" data-do="picture" data-name="${esc(f.name)}">` : `<span class="file">${icon('file')}${esc(f.title)}</span>`)).join('');
+    return (attached ? `<div class="attached">${attached}</div>` : '') + (m.text ? `<div class="bubble">${esc(m.text === COMPACT ? 'ย่อแชตนี้' : m.text)}</div>` : '')
       + `<div class="acts">${tool('copy', 'copy', 'คัดลอก')}${now.project ? tool('undo', 'undo', 'ย้อนกลับไปก่อนข้อความนี้') : tool('edit', 'pencil', 'แก้ไขแล้วถามใหม่')}</div>`;
   }
   return `<div class="work"></div><div class="acts${isLast ? ' is-last' : ''}">${tool('copy', 'copy', 'คัดลอก')}${tool('save', 'download', 'บันทึกเป็น PDF Word หรือ Markdown')}${isLast && !now.project ? tool('retry', 'refresh', 'ตอบใหม่') : ''}`
+    + (isLast && now.project && edited() ? `<button type="button" class="tool is-named" data-do="review" title="${esc(reviewTitle())}">${icon('review')}ตรวจงาน</button>` : '')
     + `<span>${esc([m.model && modelName(m.model), m.cost ? '$' + m.cost.toFixed(m.cost < 0.01 ? 5 : 3) : ''].filter(Boolean).join(' · '))}</span></div>`;
 };
+/** Whether files were changed after the last review */
+const edited = (): boolean => {
+  const last = now.messages.findLastIndex(m => m.text === REVIEW);
+  return now.messages.slice(last + 2).some(m => m.parts?.some(p => p.kind === 'edit' && p.state === 'ok')); // what the review itself led to is done
+};
+const reviewTitle = (): string => `ให้ AI อีกตัวที่ไม่เห็นแชตนี้ ตรวจงานด้วยสายตาใหม่ แล้วแก้ข้อที่ผิดจริง · ตรวจด้วย ${modelName(state.settings.reviewer || state.settings.model)}`;
 const follow = (): void => {
   if (stick) scroller.scrollTop = scroller.scrollHeight;
 };
@@ -193,6 +205,10 @@ const drawBox = (): void => {
   const {model} = state.settings;
   $('model').innerHTML = `<span>${esc(modelName(model))}</span>${icon('chevronDown')}`;
   const inside = !!now.project;
+  const full = working ? 0 : now.messages.findLast(m => m.role === 'assistant')?.full || 0;
+  $('full').hidden = full < SHOW_FULL;
+  $('full').textContent = `ความจำแชต ${full}%`;
+  $('full').title = 'เมื่อเต็ม ส่วนต้นของแชตจะถูกย่อเป็นสรุปเอง กดเพื่อย่อตอนนี้ คำตอบต่อไปจะถูกลงและเร็วขึ้น แต่ AI จะจำรายละเอียดได้น้อยลง';
   $('hello').textContent = inside ? `จะทำอะไรใน ${nameOf(now.project)} ดี` : 'วันนี้ให้ช่วยเรื่องอะไรดี';
   input.placeholder = inside ? 'บอกสิ่งที่อยากให้ทำ' : 'ถามอะไรก็ได้';
   const notes = !inside ? [] : !project ? ['โฟลเดอร์นี้ไม่ได้อยู่ในรายการโปรเจ็คแล้ว เพิ่มกลับเข้ามาก่อนจึงจะทำต่อได้'] : !project.exists ? ['ไม่พบโฟลเดอร์ของโปรเจ็คนี้แล้ว'] : folderNotes(project, !now.messages.length);
@@ -422,8 +438,8 @@ const open = async (id: string): Promise<void> => {
 kit.onShow(id => run(open(id)));
 
 // ---- Projects -----------------------------------------------------------------------
-const editProject = async (project: Project | null, from = ''): Promise<void> => {
-  const picked = project ? null : await call('pickFolder', {from});
+const editProject = async (project: Project | null, folder?: string): Promise<void> => {
+  const picked = project ? null : await call('pickFolder', {from: '', folder});
   if (!project && !picked) return;
   if (picked?.refused) throw new Error(picked.refused);
   if (picked?.known) {
@@ -467,6 +483,15 @@ const editProject = async (project: Project | null, from = ''): Promise<void> =>
     blank(saved.path);
   }
 };
+
+/** Kit was opened with a folder, from the file manager */
+const openFolder = async (): Promise<void> => {
+  const folder = await call('askedFolder', null);
+  if (!folder) return;
+  document.querySelectorAll('dialog').forEach(box => box.close());
+  await editProject(null, folder);
+};
+kit.onFolder(() => run(openFolder()));
 
 // ---- Models and settings ------------------------------------------------------------
 const saveSettings = async (change: Partial<Settings>): Promise<void> => {
@@ -514,6 +539,26 @@ const drawWelcome = (): void => {
   });
   $('welcome').querySelector<HTMLElement>('[data-do=others]')!.onclick = () => settings('providers');
   $('welcome').querySelector<HTMLElement>('[data-do=local]')?.addEventListener('click', () => run(choose(bestOf(models, local!.id)!.id).then(() => providersChanged())));
+};
+
+/** A picture as large as the window, with what can be done with it */
+const showPicture = async (name: string, title: string, file = ''): Promise<void> => {
+  await ask({
+    title: title || 'รูป', wide: true, body: `<img class="picture" src="files/${esc(name)}" alt="${esc(title)}">${file ? `<p class="path">${esc(file)}</p>` : ''}`,
+    extra: `<button type="button" class="btn" data-save>บันทึกรูป</button><button type="button" class="btn" data-use>แนบถาม AI</button>${file ? '<button type="button" class="btn" data-folder>เปิดโฟลเดอร์</button>' : ''}`,
+    ready: (form, close) => {
+      form.querySelector<HTMLElement>('[data-save]')!.onclick = () => run(call('savePicture', {name, title}).then(at => at && toast(`บันทึกแล้วที่ ${at}`)));
+      form.querySelector<HTMLElement>('[data-folder]')?.addEventListener('click', () => run(call('openPath', {path: file, how: 'folder'})));
+      const use = form.querySelector<HTMLElement>('[data-use]')!;
+      use.hidden = name.endsWith('.svg');
+      use.onclick = () => {
+        if (!files.some(f => f.name === name)) files.push({name, title: title || 'รูป', kind: 'image'});
+        close(null);
+        drawBox();
+        input.focus();
+      };
+    }
+  });
 };
 
 // ---- Saving as a file ------------------------------------------------------------------
@@ -680,6 +725,7 @@ const listen = (): void => {
     e.preventDefault();
     run(attach([...e.clipboardData.files]));
   });
+  $('full').onclick = () => run(send(COMPACT, []));
   $('send').onclick = () => (now.live ? stop() : run(send()));
   $('attach').onclick = () => $('picker').click();
   $<HTMLInputElement>('picker').onchange = e => {
@@ -780,6 +826,8 @@ const listen = (): void => {
       if (file) run(tools.edit(file, now.project));
       else toast('ไฟล์นี้อยู่นอกโฟลเดอร์ของโปรเจ็ค เปิดใน VS Code แทน', 'error');
     } else if (what === 'undo') run(undo(m));
+    else if (what === 'picture') run(showPicture(button.dataset.name!, button.title, button.dataset.path));
+    else if (what === 'review') run(send(REVIEW, []));
     else if (what === 'retry') run(retry());
     else if (what === 'resume') run(send('ทำต่อ', []));
     else if (what === 'copy') run(copy(textOf(m)));
@@ -843,3 +891,4 @@ drawWelcome();
 await loadModels().catch(e => toast(e.message, 'error'));
 drawWelcome();
 drawBox();
+run(openFolder());

@@ -13,8 +13,13 @@ export interface FakeModel {
   url: string;
   requests: any[];
   searches: any[];
+  /** Asked for pictures, and what it gives for each */
+  drawn: any[];
+  picture: Buffer;
   headers: http.IncomingHttpHeaders[];
   say: Say;
+  /** Size of the conversation, as it tells */
+  tokens: number;
   close(): void;
 }
 
@@ -41,6 +46,12 @@ export const fakeModel = async (say: Say): Promise<FakeModel> => {
       response.end('{"data":{"usage":1.5,"limit_remaining":null}}');
       return;
     }
+    if (request.url === '/v1/images') {
+      fake.drawn.push(JSON.parse(Buffer.concat(chunks).toString()));
+      response.writeHead(200, {'content-type': 'application/json'});
+      response.end(JSON.stringify({data: [{b64_json: fake.picture.toString('base64')}], usage: {cost: 0.01}}));
+      return;
+    }
     if (request.url!.startsWith('/v1/generation')) {
       response.writeHead(200, {'content-type': 'application/json'});
       response.end('{"data":{"total_cost":0.5}}');
@@ -62,7 +73,7 @@ export const fakeModel = async (say: Say): Promise<FakeModel> => {
     const id = `gen-${++calls}`;
     response.writeHead(200, {'content-type': 'text/event-stream'});
     const send = (type: string, data: object) => response.write(`event: ${type}\ndata: ${JSON.stringify({type, ...data})}\n\n`);
-    send('message_start', {message: {id, type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: {input_tokens: 10, output_tokens: 0}}});
+    send('message_start', {message: {id, type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: {input_tokens: fake.tokens, output_tokens: 0}}});
     for (const [index, block] of blocks.entries()) {
       if ('text' in block) {
         send('content_block_start', {index, content_block: {type: 'text', text: ''}});
@@ -77,7 +88,7 @@ export const fakeModel = async (say: Say): Promise<FakeModel> => {
       }
       send('content_block_stop', {index});
     }
-    send('message_delta', {delta: {stop_reason: blocks.some(b => 'tool' in b) ? 'tool_use' : 'end_turn', stop_sequence: null}, usage: {input_tokens: 10, output_tokens: 5, cost: 0.001}});
+    send('message_delta', {delta: {stop_reason: blocks.some(b => 'tool' in b) ? 'tool_use' : 'end_turn', stop_sequence: null}, usage: {input_tokens: fake.tokens, output_tokens: 5, cost: 0.001}});
     send('message_stop', {});
     response.end();
   });
@@ -86,8 +97,11 @@ export const fakeModel = async (say: Say): Promise<FakeModel> => {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests: [],
     searches: [],
+    drawn: [],
+    picture: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNkoAJgHDVkVMOoBgAJ8wAL1xLqHQAAAABJRU5ErkJggg==', 'base64'),
     headers: [],
     say,
+    tokens: 10,
     close: () => {
       server.close();
       server.closeAllConnections();

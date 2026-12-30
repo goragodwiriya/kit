@@ -15,6 +15,8 @@ export interface Started {
   model: FakeModel;
   app: ElectronApplication;
   page: Page;
+  /** With which it runs */
+  environment: Record<string, string>;
   /** What went wrong in the window */
   wrong: string[];
   shot: (name: string) => Promise<void>;
@@ -23,9 +25,10 @@ export interface Started {
   close: () => Promise<void>;
 }
 
-/** hasKey: a key was given before */
-export const start = async (hasKey: boolean): Promise<Started> => {
+/** hasKey: a key was given before. opened: a folder in the folder of the test that Kit is started with */
+export const start = async (hasKey: boolean, opened = ''): Promise<Started> => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-app-'));
+  if (opened) fs.mkdirSync(path.join(dir, opened));
   const folder = path.join(dir, 'shop');
   fs.mkdirSync(folder);
   fs.writeFileSync(path.join(folder, 'cart.php'), '<?php\n$sum = $price;\n');
@@ -37,7 +40,8 @@ export const start = async (hasKey: boolean): Promise<Started> => {
   store.saveProject({path: folder, name: 'ร้านค้า', mode: 'default', url: 'http://localhost/shop', added: new Date().toISOString()});
   if (hasKey) store.set('key', 'plain:sk-or-test');
   store.close();
-  const app = await _electron.launch({args: [root], env: {...process.env as Record<string, string>, KIT_HOME: home, KIT_UPSTREAM: model.url, KIT_OLLAMA: model.url + '/none'}});
+  const environment = {...process.env as Record<string, string>, KIT_HOME: home, KIT_UPSTREAM: model.url, KIT_OLLAMA: model.url + '/none'};
+  const app = await _electron.launch({args: [root, ...(opened ? [path.join(dir, opened)] : [])], env: environment});
   const page = await app.firstWindow();
   const wrong: string[] = [];
   page.setDefaultTimeout(10000);
@@ -46,7 +50,7 @@ export const start = async (hasKey: boolean): Promise<Started> => {
   page.on('console', m => m.type() === 'error' && wrong.push(m.text()));
   await page.waitForSelector(hasKey ? '#box' : '#welcome form', {state: 'visible'});
   return {
-    dir, folder, model, app, page, wrong,
+    dir, folder, model, app, page, wrong, environment,
     shot: async name => {
       if (process.env.KIT_SHOTS) await page.screenshot({path: path.join(process.env.KIT_SHOTS, name + '.png')});
     },

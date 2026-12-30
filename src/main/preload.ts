@@ -13,6 +13,9 @@ const bridge: Bridge = {
   },
   onShow: show => {
     ipcRenderer.on('show', (_, id: string) => show(id));
+  },
+  onFolder: come => {
+    ipcRenderer.on('folder', () => come());
   }
 };
 contextBridge.exposeInMainWorld('kit', bridge);

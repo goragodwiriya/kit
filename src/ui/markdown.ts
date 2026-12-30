@@ -100,6 +100,7 @@ export function markdown(text: string): string {
     const link = (url: string): string => `<a href="${url}" target="_blank">`;
     let s = raw.replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (_, _ticks, code: string) => keep('<code>' + esc(code.trim()) + '</code>'))
       .replace(/\\([\\`*_{}[\]()#+\-.!|~>])/g, (_, c: string) => keep(esc(c)));
+    s = s.replace(/!\[([^\]\n]*)\]\(files\/([0-9a-f]{32}\.(?:png|jpg|gif|webp|svg))\)/g, (_, title: string, name: string) => keep(`<img src="files/${name}" alt="${esc(title)}" title="${esc(title)}" data-do="picture" data-name="${name}">`));
     s = esc(s)
       .replace(/!?\[([^\]\n]*)\]\(\s*((?:https?:\/\/|mailto:)[^\s)\0]+)(?:\s+&quot;[^\n]*?&quot;)?\s*\)/g, (_, label: string, url: string) => keep(link(url)) + (label || url) + keep('</a>'))
       .replace(/(^|[\s(])(https?:\/\/(?:(?!&(?:quot|lt|gt);)[^\s\0])+)/g, (_, before: string, url: string) => {

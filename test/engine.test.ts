@@ -1,92 +1,14 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {after, before, test} from 'node:test';
-import {query} from '@anthropic-ai/claude-agent-sdk';
-import {structuredPatch} from 'diff';
-import {Chats} from '../src/main/engine/chats.ts';
-import {Logins} from '../src/main/engine/logins.ts';
-import {Servers, claudeServers, words} from '../src/main/engine/servers.ts';
-import {Relay} from '../src/main/relay.ts';
-import {Store} from '../src/main/store.ts';
-import {KEPT, type Ask, type Mode, type News, type Part, type Reply} from '../src/shared/types.ts';
-import {webSearch} from '../src/main/websearch.ts';
-import {docx} from './office.ts';
+import {test} from 'node:test';
+import {claudeServers, words} from '../src/main/engine/servers.ts';
+import {KEPT} from '../src/shared/types.ts';
+import {chats, model, once, project, relay, secret, servers, set, store, talk} from './chats.ts';
 import {fakeLogin} from './mcplogin.ts';
-import {fakeModel, lastText, routeTo, type FakeModel, type Say} from './model.ts';
-
-let dir: string;
-let model: FakeModel;
-let relay: Relay;
-let store: Store;
-let chats: Chats;
-let servers: Servers;
-const secret: Record<string, string> = {};
-let browse: (url: string) => void = () => {};
-let hear: (news: News) => void = () => {};
-
-before(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-test-'));
-  model = await fakeModel(() => [{text: 'ok'}]);
-  store = new Store(path.join(dir, 'kit.db'));
-  relay = new Relay({route: routeTo(model.url), spent: (tag, usd, by) => chats.spent(tag, usd, by), mcp: (name, request, response) => servers.pass(name, request, response)});
-  await relay.start();
-  const secrets = {get: (name: string) => secret[name] || '', set: async (name: string, value: string) => void (secret[name] = value)};
-  servers = new Servers(secrets, () => store.settings(), new Logins(secrets, url => browse(url)));
-  chats = new Chats({
-    home: path.join(dir, 'home'), store, relay, servers, query, structuredPatch, tell: news => hear(news), about: () => ({window: 200000, images: true, tools: true}),
-    search: () => (text, spent) => webSearch(text, {url: model.url, headers: {}, spent})
-  });
-});
-after(async () => {
-  await chats.close();
-  relay.close();
-  model.close();
-  store.close();
-  fs.rmSync(dir, {recursive: true, force: true});
-});
-
-const project = (name: string, mode: Mode = 'acceptEdits'): string => {
-  const folder = path.join(dir, name);
-  fs.mkdirSync(folder);
-  fs.writeFileSync(path.join(folder, 'a.txt'), 'one\ntwo\n');
-  return chats.projects.save({path: folder, name: '', mode, url: ''}).path;
-};
-
-/** Ask, answer what it asks back, and wait until it is done */
-const talk = (o: {chat?: string; text?: string; project?: string; mode?: Mode; say: Say; reply?: (ask: Ask) => Omit<Reply, 'ask'>; live?: (chat: string) => void; again?: boolean}) => {
-  const chat = o.chat || randomUUID();
-  model.say = o.say;
-  model.requests.length = 0;
-  return new Promise<{chat: string; done: Extract<News, {type: 'done'}>; asks: Ask[]; parts: Part[]}>((resolve, reject) => {
-    const asks: Ask[] = [];
-    hear = news => {
-      if (news.type === 'live' && news.ask && news.ask.id !== asks.at(-1)?.id) {
-        asks.push(news.ask);
-        chats.get(chat).reply({ask: news.ask.id, ...(o.reply ? o.reply(news.ask) : {allow: true})});
-      }
-      if (news.type === 'live') o.live?.(chat);
-      if (news.type === 'done') resolve({chat, done: news, asks, parts: news.message?.parts || []});
-    };
-    try {
-      if (o.again) chats.get(chat).retry({model: 'test/model', mode: o.mode || 'chat'});
-      else chats.send({chat, turn: randomUUID(), text: o.text || 'hello', files: [], project: o.project || '', mode: o.mode || 'chat', model: 'test/model'});
-    } catch (e) {
-      reject(e);
-    }
-  });
-};
-/** First a tool, then words */
-const once = (tool: string, input: Record<string, unknown>): Say => {
-  let used = false;
-  return () => {
-    if (used) return [{text: 'done'}];
-    used = true;
-    return [{tool, input}];
-  };
-};
+import {lastText, type Say} from './model.ts';
+import {docx} from './office.ts';
 
 test('a chat remembers, costs money, and its last question can be asked again or taken back', async () => {
   const {chat, done} = await talk({text: 'จำเลข 7 ไว้', say: () => [{text: 'จำแล้ว **7**'}]});
@@ -195,14 +117,14 @@ test('an MCP server that wants the person to sign in: the browser, tokens that a
     assert.deepEqual([before.state, before.tools], ['needs-auth', []]);
 
     cloud.deny = true;
-    browse = cloud.browse;
+    set.browse = cloud.browse;
     await assert.rejects(servers.login('cloud'), /access_denied/);
     cloud.deny = false;
     const waits = servers.login('cloud');
-    browse = () => servers.logins.cancel();
+    set.browse = () => servers.logins.cancel();
     await assert.rejects(waits, {message: ''});
     // A page that only guesses gets nothing
-    browse = async to => {
+    set.browse = async to => {
       assert.equal((await fetch('http://127.0.0.1:41589/callback?code=x&state=y')).status, 400);
       cloud.browse(to);
     };
@@ -252,7 +174,7 @@ test('an MCP server that wants the person to sign in: the browser, tokens that a
 
     // A service where Kit has to be registered by hand
     cloud.closed = true;
-    browse = cloud.browse;
+    set.browse = cloud.browse;
     assert.equal((await servers.login('cloud'))!.redirect, 'http://127.0.0.1:41589/callback');
     assert.equal(await servers.login('cloud', {id: 'by-hand', secret: ''}), null);
     // It ended for good: the person has to sign in again
@@ -264,7 +186,7 @@ test('an MCP server that wants the person to sign in: the browser, tokens that a
     assert.equal(secret['mcp-login'], '{}');
   } finally {
     cloud.close();
-    browse = () => {};
+    set.browse = () => {};
   }
 });
 

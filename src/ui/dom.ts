@@ -23,6 +23,7 @@ import plug from 'lucide-static/icons/plug.svg';
 import plus from 'lucide-static/icons/plus.svg';
 import quote from 'lucide-static/icons/message-square-quote.svg';
 import refresh from 'lucide-static/icons/refresh-cw.svg';
+import review from 'lucide-static/icons/search-check.svg';
 import search from 'lucide-static/icons/search.svg';
 import settings from 'lucide-static/icons/settings.svg';
 import shield from 'lucide-static/icons/shield.svg';
@@ -36,7 +37,7 @@ import wallet from 'lucide-static/icons/wallet.svg';
 import wrench from 'lucide-static/icons/wrench.svg';
 import x from 'lucide-static/icons/x.svg';
 
-const ICONS = {arrowDown, arrowLeft, arrowUp, ban, check, chevron, chevronDown, code, copy, download, file, files, folder, git, globe, info, key, paperclip, pencil, play, plug, plus, quote, refresh, search, settings, shield, side, star, stop, terminal, trash, undo, wallet, wrench, x};
+const ICONS = {arrowDown, arrowLeft, arrowUp, ban, check, chevron, chevronDown, code, copy, download, file, files, folder, git, globe, info, key, paperclip, pencil, play, plug, plus, quote, refresh, review, search, settings, shield, side, star, stop, terminal, trash, undo, wallet, wrench, x};
 export type Icon = keyof typeof ICONS;
 
 export const esc = (value: unknown): string => String(value ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);

@@ -7,6 +7,7 @@ import {esc, icon} from './dom.ts';
 import {markdown} from './markdown.ts';
 
 const STATE = {run: '', ask: '', ok: icon('check'), error: icon('x'), denied: icon('ban'), stopped: icon('ban')};
+const DOING: Record<string, string> = {thinking: 'กำลังคิด', compact: 'แชตยาวแล้ว กำลังย่อส่วนต้นเป็นสรุป', browser: 'กำลังเตรียมเบราว์เซอร์สำหรับทดสอบ (ครั้งแรกดาวน์โหลดราว 120 MB)'};
 const dots = '<span class="dots"><i></i><i></i><i></i></span>';
 
 export const diffHtml = (lines: string[]): string => `<pre class="diff">${lines.map(l => `<span class="${l.startsWith('@@') || l.startsWith('… (') ? 'is-at' : l[0] === '+' ? 'is-add' : l[0] === '-' ? 'is-del' : ''}">${esc(l) || ' '}</span>`).join('')}</pre>`;
@@ -19,6 +20,10 @@ const bodyOf = (p: Part): string => (p.command ? `<pre>${esc(p.command)}</pre>` 
 const titleOf = (p: Part): string => {
   const name = p.kind === 'edit' ? (p.isNew ? 'สร้างไฟล์' : 'แก้ไฟล์') : p.kind === 'plan' ? 'แผน' : p.kind === 'question' ? 'คำถาม' : p.kind === 'run' ? '' : p.tool;
   return (name ? `<b>${esc(name)}</b> ` : '') + esc(p.about);
+};
+const picturesHtml = (parts: Part[]): string => {
+  const all = parts.flatMap(p => p.pictures || []);
+  return all.length ? `<div class="pictures${all.length > 2 ? ' is-many' : ''}">${all.map(p => `<button type="button" data-do="picture" data-name="${esc(p.name)}" data-path="${esc(p.file)}" title="${esc(p.title)}"><img src="files/${esc(p.name)}" alt="${esc(p.title)}"></button>`).join('')}</div>` : '';
 };
 const look = (p: Part): string => `<code>${esc(p.tool)}</code> ${esc(p.about)}`;
 
@@ -38,6 +43,8 @@ export const blocksOf = (parts: Part[], live: Live | null): string[] => {
       const now = live && i === parts.length - 1 && last.state === 'run';
       blocks.push(`<details class="looked${now ? ' is-now' : ''}"><summary>${now || looked.length === 1 ? look(last) : `ค้นข้อมูลในเครื่อง ${looked.length} ครั้ง`}</summary>`
         + `<ol>${looked.map(s => `<li${s.state === 'error' ? ' class="is-error"' : ''}>${look(s)}</li>`).join('')}</ol></details>`);
+      const pictures = picturesHtml(looked);
+      if (pictures) blocks.push(pictures);
     } else if (ask?.part !== i) {
       const count = (sign: string): number => (p.diff || []).filter(l => l[0] === sign).length;
       const size = p.kind === 'edit' && p.state === 'ok' && p.diff?.length ? `<span class="size"><i>+${count('+')}</i> <u>−${count('-')}</u></span>` : '';
@@ -46,12 +53,14 @@ export const blocksOf = (parts: Part[], live: Live | null): string[] => {
       const body = bodyOf(p);
       const head = `<span class="state is-${p.state}">${STATE[p.state!]}</span><span class="what">${titleOf(p)}${inner}</span>${size}${file}`;
       blocks.push(body ? `<details class="did"${p.kind === 'plan' ? ' open' : ''}><summary>${head}</summary>${body}</details>` : `<div class="did"><div>${head}</div></div>`);
+      const pictures = picturesHtml([p]);
+      if (pictures) blocks.push(pictures);
     }
   }
   if (ask) {
     blocks.push(askHtml(ask, ask.what || parts[ask.part] || {type: 'tool'}));
   } else if (live && !live.parts.at(-1)?.text) {
-    blocks.push(`<div class="doing">${dots}${live.doing === 'thinking' ? 'กำลังคิด' : live.doing ? `กำลังเตรียม ${esc(live.doing)}` : ''}</div>`);
+    blocks.push(`<div class="doing">${dots}${DOING[live.doing] || (live.doing ? `กำลังเตรียม ${esc(live.doing)}` : '')}</div>`);
   }
   return blocks;
 };

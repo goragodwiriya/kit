@@ -109,6 +109,8 @@ export function plannedDiff(tool: string, input: Input, structuredPatch: typeof 
   return patchLines(structuredPatch('a', 'b', old, after, '', '', {context: 3}).hunks);
 }
 
+/** What the window calls Kit's own tools */
+export const OWN_NAMES: Record<string, string> = {web_search: 'WebSearch', read_document: 'Read', stock_pictures: 'StockPictures', create_picture: 'CreatePicture'};
 const LOOK = new Set(['Read', 'Grep', 'Glob', 'LS', 'WebFetch', 'ToolSearch']);
 const EDIT = new Set(['Edit', 'Write', 'NotebookEdit']);
 
@@ -145,16 +147,16 @@ export function describe(tool: string, given: unknown, cwd: string): Part & {kin
   } else {
     const mcp = /^mcp__(.+?)__(.+)$/.exec(tool);
     if (mcp) {
-      part.tool = mcp[1] !== OWN ? `${mcp[1]} ${mcp[2]}` : mcp[2] === 'web_search' ? 'WebSearch' : 'Read';
-      part.kind = 'look';
+      part.tool = mcp[1] !== OWN ? `${mcp[1]} ${mcp[2]}` : OWN_NAMES[mcp[2]];
+      part.kind = part.tool === OWN_NAMES.create_picture ? 'other' : 'look';
     }
-    part.about = mcp?.[1] === OWN && input.file_path ? text(file(input.file_path) + (input.pages ? `:${input.pages}` : ''), MAX_ABOUT) : text(input.description ?? input.url ?? input.query ?? input.skill
+    part.about = mcp?.[1] === OWN && input.file_path ? text(file(input.file_path) + (input.pages ? `:${input.pages}` : ''), MAX_ABOUT) : text(input.description ?? input.url ?? input.prompt ?? (input.query || input.category) ?? input.skill
       ?? Object.values(input).filter(v => ['string', 'number'].includes(typeof v)).join(' '), MAX_ABOUT);
   }
   return part;
 }
 
-const resultText = (content: unknown): string => (typeof content === 'string' ? content
+export const resultText = (content: unknown): string => (typeof content === 'string' ? content
   : (Array.isArray(content) ? content : []).map(c => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n'));
 
 /** Put the result of a tool into its part */

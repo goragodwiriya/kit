@@ -8,8 +8,11 @@ import {BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, pr
 import {query} from '@anthropic-ai/claude-agent-sdk';
 import {structuredPatch} from 'diff';
 import type {About, Action, Actions, Attachment, News, State} from '../shared/types.ts';
+import {Browser} from './browser.ts';
 import {MAX_PICTURES, convert, hasOffice, isDocument, pictureType, readDocument, readText} from './documents.ts';
+import {DRAWERS, draw} from './drawing.ts';
 import {Chats} from './engine/chats.ts';
+import {keepFile, sweepFiles} from './engine/pictures.ts';
 import {Refused, look, resolve} from './engine/projects.ts';
 import {Logins} from './engine/logins.ts';
 import {Servers} from './engine/servers.ts';
@@ -45,6 +48,14 @@ if (!app.requestSingleInstanceLock()) app.exit();
 let window: BrowserWindow | null = null;
 const previews = new Map<string, string>();
 let printing = '';
+/** The folder that Kit was opened with, until the window asks for it */
+let asked = '';
+/** From the file manager: the program is started with a folder */
+const folderOf = (args: string[]): string => {
+  const folders = args.slice(1).filter(a => path.isAbsolute(a) && fs.statSync(a, {throwIfNoEntry: false})?.isDirectory());
+  if (folders.length && path.resolve(folders[0]) === path.resolve(root)) folders.shift(); // the program itself
+  return folders.at(-1) || '';
+};
 
 /** PATH as in the person's terminal: started from the desktop, a program does not have nvm or ~/.local/bin in it */
 const shellPath = async (): Promise<string> => {
@@ -66,6 +77,7 @@ const start = async (): Promise<void> => {
   const relay = new Relay({route: model => providers.route(model), spent: (tag, usd, model) => chats.spent(tag, usd, model), mcp: (name, request, response) => servers.pass(name, request, response)});
   await relay.start();
   const PATH = await shellPath();
+  const browser = new Browser(root);
   const chats = new Chats({
     home, store, relay, servers, query, structuredPatch, tell: news => tell(news), path: PATH,
     about: id => ({window: 128000, images: true, tools: true, ...providers.model(id)}),
@@ -73,10 +85,16 @@ const start = async (): Promise<void> => {
       if (!secrets.get('openrouter')) return null;
       const {url, headers} = providers.route('');
       return (text, spent) => webSearch(text, {url, headers, spent});
-    }
+    },
+    draw: () => {
+      if (!secrets.get('openrouter')) return null;
+      const {url, headers} = providers.route('');
+      return (wanted, model, spent) => draw(wanted, {url, headers, model, spent});
+    },
+    root, browser: () => browser.ready()
   });
   const workspace = new Workspace(PATH);
-  const terminals = new Terminals({PATH, tell: news => tell(news)});
+  const terminals = new Terminals({PATH: path.join(root, 'bin') + path.delimiter + PATH, tell: news => tell(news)});
   let unsaved = 0;
 
   // ---- The window -----------------------------------------------------------
@@ -165,9 +183,7 @@ const start = async (): Promise<void> => {
 
   // ---- What the window can ask for ------------------------------------------
   const keep = (title: string, data: Buffer, kind: string): Attachment => {
-    const name = `${createHash('sha256').update(data).digest('hex').slice(0, 32)}.${kind}`;
-    fs.writeFileSync(path.join(home, 'files', name), data, {mode: 0o600});
-    return {name, title: title.slice(0, 200), kind: kind === 'txt' ? 'text' : 'image'};
+    return {name: keepFile(home, data, kind), title: title.slice(0, 200), kind: kind === 'txt' ? 'text' : 'image'};
   };
   const attach = async (title: string, data: Buffer, pictures: boolean): Promise<Actions['attach'][1]> => {
     const type = pictureType(data);
@@ -205,7 +221,7 @@ const start = async (): Promise<void> => {
     if (canceled || !filePath) return null;
     const kind = path.extname(filePath).toLowerCase();
     if (kind !== '.md' && kind !== '.pdf' && !(kind === '.docx' && office)) throw new Refused(`ลงท้ายชื่อไฟล์ด้วย ${kinds.map(k => '.' + k.extensions[0]).join(' ')}`);
-    let data: Buffer | string = markdown;
+    let data: Buffer | string = markdown.replace(/\]\(files\/(?=[0-9a-f]{32}\.)/g, () => `](${path.join(home, 'files')}/`);
     if (kind !== '.md') {
       const css = fs.readFileSync(path.join(root, 'dist/ui/print.css'), 'utf8');
       const page = `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>${path.basename(filePath, kind).replace(/[&<>]/g, ' ')}</title><style>${css}</style></head><body>${html}</body></html>`
@@ -230,7 +246,7 @@ const start = async (): Promise<void> => {
   const about = async (): Promise<About> => {
     const instructions = path.join(app.getPath('home'), '.claude', 'CLAUDE.md');
     return {
-      version: app.getVersion(), home, instructions: fs.existsSync(instructions) ? instructions : '', sandbox: chats.sandbox, office: hasOffice(PATH),
+      version: app.getVersion(), home, instructions: fs.existsSync(instructions) ? instructions : '', sandbox: chats.sandbox, office: hasOffice(PATH), browser: browser.there,
       poppler: PATH.split(path.delimiter).some(p => fs.existsSync(path.join(p, 'pdftotext'))), keyring: await safeStorage.isAsyncEncryptionAvailable()
     };
   };
@@ -256,8 +272,13 @@ const start = async (): Promise<void> => {
     rename: ({id, title}) => chats.rename(id, title),
     remove: async ({id}) => (await chats.remove(id), null),
     search: ({text}) => store.search(text),
-    pickFolder: async ({from}) => {
-      const {canceled, filePaths} = await dialog.showOpenDialog(window!, {title: 'เลือกโฟลเดอร์ของโปรเจ็ค', defaultPath: from || store.get('folder') || undefined, properties: ['openDirectory', 'createDirectory']});
+    askedFolder: () => {
+      const folder = asked;
+      asked = '';
+      return folder;
+    },
+    pickFolder: async ({from, folder: given}) => {
+      const {canceled, filePaths} = given ? {canceled: false, filePaths: [given]} : await dialog.showOpenDialog(window!, {title: 'เลือกโฟลเดอร์ของโปรเจ็ค', defaultPath: from || store.get('folder') || undefined, properties: ['openDirectory', 'createDirectory']});
       if (canceled) return null;
       const folder = resolve(filePaths[0]);
       store.set('folder', path.dirname(folder));
@@ -294,6 +315,18 @@ const start = async (): Promise<void> => {
     logoutServer: async ({name}) => (await servers.logins.logout(name), null),
     costs: () => store.costs(),
     about,
+    getBrowser: async () => (await browser.ready(), null),
+    drawers: () => DRAWERS,
+    savePicture: async ({name, title}) => {
+      const from = path.join(home, 'files', path.basename(name));
+      const kind = path.extname(from);
+      const {canceled, filePath} = await dialog.showSaveDialog(window!, {title: 'บันทึกรูป', defaultPath: path.join(store.get('saved') || app.getPath('pictures'), (title.replace(/\.\w{2,5}$/, '').replace(/[/\\:*?"<>|\0-\x1f]+/g, ' ').trim().slice(0, 80) || 'รูป') + kind)});
+      if (canceled || !filePath) return null;
+      const to = path.extname(filePath) ? filePath : filePath + kind;
+      fs.copyFileSync(from, to);
+      store.set('saved', path.dirname(to));
+      return to;
+    },
     attach: ({title, data, pictures}) => attach(title, Buffer.from(data), pictures),
     save,
     pdfText: ({data}) => pdfText(data, PATH),
@@ -346,9 +379,14 @@ const start = async (): Promise<void> => {
     {label: 'มุมมอง', submenu: [{role: 'resetZoom', label: 'ขนาดปกติ'}, {role: 'zoomIn', label: 'ขยาย', accelerator: 'CmdOrCtrl+='}, {role: 'zoomOut', label: 'ย่อ'}, {role: 'togglefullscreen', label: 'เต็มจอ'}, {type: 'separator'}, {role: 'toggleDevTools', label: 'เครื่องมือนักพัฒนา'}]},
     {label: 'โปรแกรม', submenu: [{role: 'quit', label: 'ออก'}]}
   ]));
+  asked = folderOf(process.argv);
   open();
 
-  app.on('second-instance', () => {
+  const sweeping = setTimeout(() => sweepFiles(home, store.files()), 10000);
+
+  app.on('second-instance', (_, args) => {
+    asked = folderOf(args) || asked;
+    if (asked) window?.webContents.send('folder');
     if (window?.isMinimized()) window.restore();
     window?.show();
   });
@@ -360,6 +398,7 @@ const start = async (): Promise<void> => {
       window.close();
     } else if (state === 'open') {
       state = 'closing';
+      clearTimeout(sweeping);
       terminals.close();
       void chats.close().finally(() => {
         relay.close();

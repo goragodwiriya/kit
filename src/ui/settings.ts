@@ -253,15 +253,22 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
   };
 
   // ---- The rest ------------------------------------------------------------------
-  const tools = (): void => {
+  const tools = async (): Promise<void> => {
     const {settings, sandbox} = o.state();
+    const drawers = await call('drawers', null);
+    if (!still('tools')) return;
+    const reviewers: [string, string][] = [['', 'โมเดลเดียวกับแชต'], ...[...new Set([settings.reviewer, ...settings.models])].filter(Boolean).map((id): [string, string] => [id, o.modelName(id)])];
     const at = fresh(check('webSearch', settings.webSearch, 'ค้นเว็บได้', 'AI ค้นเองเมื่อต้องใช้ข้อมูลใหม่ ครั้งละราว $0.006 ผ่าน OpenRouter จึงต้องมีคีย์ OpenRouter แม้จะคุยกับโมเดลของเจ้าอื่น')
+      + check('pictures', settings.pictures, 'สร้างและแก้รูปได้', 'เมื่อคุณขอรูป AI สร้างผ่าน OpenRouter และแสดงในแชต ในโปรเจ็คบันทึกเป็นไฟล์ให้ด้วย ส่วนรูปตัวอย่างในคลังของ Kit ใช้ได้ฟรีเสมอ')
+      + `<label>โมเดลที่สร้างรูป<select name="drawer">${options(drawers.map((d): [string, string] => [d.id, `${d.name} · ${d.about}`]), settings.drawer || drawers[0].id)}</select></label>`
+      + `<h3>ตรวจงาน</h3><label>โมเดลที่ตรวจเมื่อกดปุ่ม “ตรวจงาน”<select name="reviewer">${options(reviewers, settings.reviewer)}</select></label>`
+      + '<p class="comment">แค่ให้ AI ตัวใหม่ที่ไม่เห็นแชตเดิมตรวจซ้ำก็เจอข้อผิดร้ายแรงได้แล้ว แม้ใช้โมเดลเดียวกัน ถ้าเป็นงานสำคัญ เช่น การเข้าสู่ระบบหรือการเงิน เลือกโมเดลที่เก่งกว่าจะเจอครบกว่า รายการนี้คือโมเดลที่ติดดาวไว้</p>'
       + `<h3>คำสั่งในโปรเจ็ค</h3><p>${sandbox ? 'คำสั่งที่ AI รันอยู่ใน sandbox: อ่านเครื่องได้ แก้ได้เฉพาะโฟลเดอร์ของโปรเจ็คกับ /tmp และต่อได้เฉพาะเว็บในเครื่องกับแหล่งแพ็กเกจ' : '<span class="warning">เครื่องนี้ใช้ sandbox ไม่ได้ (ต้องมี bubblewrap กับ socat) AI จึงถามก่อนรันคำสั่งแทบทุกคำสั่ง</span>'}</p>`
       + `<label>เว็บอื่นที่คำสั่งใน sandbox ต่อได้ บรรทัดละหนึ่งเว็บ<textarea name="hosts" rows="4" placeholder="api.example.com&#10;*.example.com">${esc(settings.hosts.join('\n'))}</textarea></label>`
       + '<p class="comment">เว็บที่รับไฟล์ได้ ทำให้คำสั่งส่งไฟล์ในเครื่องออกไปได้ ใส่เฉพาะที่จำเป็น</p>');
     at.addEventListener('change', e => {
       const field = e.target as HTMLInputElement;
-      run(o.save(field.name === 'hosts' ? {hosts: [...new Set(field.value.split(/[\s,]+/).filter(Boolean))]} : {webSearch: field.checked}));
+      run(o.save(field.name === 'hosts' ? {hosts: [...new Set(field.value.split(/[\s,]+/).filter(Boolean))]} : {[field.name]: field.type === 'checkbox' ? field.checked : field.value}));
     });
   };
   const costs = async (): Promise<void> => {
@@ -278,8 +285,13 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
     const has = (on: boolean, text: string, without: string): string => `<li class="${on ? 'is-good' : 'is-missing'}">${icon(on ? 'check' : 'x')}<span>${text}${on ? '' : `<small>${without}</small>`}</span></li>`;
     const at = fresh(`<p><b>Kit ${esc(a.version)}</b></p><p class="comment">แชต ค่าตั้ง และไฟล์ที่แนบเก็บที่ <code>${esc(a.home)}</code> <button type="button" class="link" data-open>เปิดโฟลเดอร์</button></p>`
       + '<h3>โปรแกรมช่วยในเครื่องนี้</h3><ul class="helpers">' + has(a.sandbox, 'Sandbox (bubblewrap, socat)', 'AI ต้องถามก่อนรันคำสั่งแทบทุกคำสั่ง') + has(a.poppler, 'Poppler', 'ภาษาไทยใน PDF บางไฟล์อ่านไม่ครบ ติดตั้ง poppler-utils')
-      + has(a.office, 'LibreOffice', 'เปิดไฟล์ .doc .xls .ppt .odt .rtf และบันทึกเป็น Word ไม่ได้ (.docx .xlsx .pptx อ่านได้ปกติ)') + has(a.keyring, 'Keyring ของเดสก์ท็อป', 'คีย์ API เก็บเป็นข้อความธรรมดาที่อ่านได้เฉพาะบัญชีของคุณ') + '</ul>'
+      + has(a.office, 'LibreOffice', 'เปิดไฟล์ .doc .xls .ppt .odt .rtf และบันทึกเป็น Word ไม่ได้ (.docx .xlsx .pptx อ่านได้ปกติ)') 
+      + has(a.browser, 'เบราว์เซอร์สำหรับทดสอบหน้าเว็บ', 'ดาวน์โหลดเองเมื่อ AI ใช้ครั้งแรก (ราว 120 MB) <button type="button" class="link" data-browser>ดาวน์โหลดตอนนี้</button>') + has(a.keyring, 'Keyring ของเดสก์ท็อป', 'คีย์ API เก็บเป็นข้อความธรรมดาที่อ่านได้เฉพาะบัญชีของคุณ') + '</ul>'
       + `<h3>ปุ่มลัด</h3><table>${SHORTCUTS.map(([key, text]) => `<tr><td><kbd>${key}</kbd></td><td>${text}</td></tr>`).join('')}</table>`);
+    at.querySelector<HTMLElement>('[data-browser]')?.addEventListener('click', e => {
+      (e.target as HTMLElement).replaceWith('กำลังดาวน์โหลด…');
+      run(call('getBrowser', null).finally(() => still('about') && about()));
+    });
     at.querySelector<HTMLElement>('[data-open]')!.onclick = () => run(call('openPath', {path: a.home, how: 'folder'}));
   };
   const draw: Record<Section, () => void | Promise<void>> = {general, providers: () => providers(), mcp: () => mcp().then(checkAll), tools, costs, about};

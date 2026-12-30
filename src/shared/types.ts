@@ -25,6 +25,8 @@ export interface Part {
   answers?: [string, string][];
   /** What the person said when they did not allow it */
   reason?: string;
+  /** Pictures it made or looked at: copies in the files folder, and where the real one is */
+  pictures?: {name: string; title: string; file?: string}[];
   /** What a subagent does */
   inner?: {count: number; last: string};
 }
@@ -78,6 +80,8 @@ export interface Message {
   /** Not finished: stopped, or the program was closed */
   cut?: boolean;
   cost?: number;
+  /** How much of what the model can remember the chat takes, in percent. At 100 its start becomes a summary */
+  full?: number;
 }
 
 export interface ChatRow {
@@ -206,6 +210,8 @@ export interface About {
   sandbox: boolean;
   office: boolean;
   poppler: boolean;
+  /** The browser of kit-look and kit-e2e was downloaded */
+  browser: boolean;
   /** Whether keys are kept in the keyring of the desktop */
   keyring: boolean;
 }
@@ -224,6 +230,11 @@ export interface Settings {
   notify: boolean;
   /** The AI may search the web, through OpenRouter */
   webSearch: boolean;
+  /** The AI may make pictures, through OpenRouter; drawer: the model that makes them, '' for the usual one */
+  pictures: boolean;
+  drawer: string;
+  /** Model that looks at finished work when the person asks for it, '' for that of the chat */
+  reviewer: string;
   /** More websites that commands in the sandbox may reach */
   hosts: string[];
   /** Names of MCP servers that are switched off, and of those that need no approval */
@@ -307,7 +318,10 @@ export interface Actions {
   rename: [{id: string; title: string}, ChatRow];
   remove: [{id: string}, null];
   search: [{text: string}, string[]];
-  pickFolder: [{from: string}, (FolderLook & {path: string; name: string; refused: string; known: string}) | null];
+  /** folder: this one, without asking the person for it */
+  pickFolder: [{from: string; folder?: string}, (FolderLook & {path: string; name: string; refused: string; known: string}) | null];
+  /** The folder that Kit was opened with, once; '' when there is none */
+  askedFolder: [null, string];
   saveProject: [{path: string; name: string; mode: Mode; url: string}, Project];
   removeProject: [{path: string}, null];
   settings: [Partial<Settings>, Settings];
@@ -332,6 +346,12 @@ export interface Actions {
   checkServers: [null, ServerState[]];
   costs: [null, Costs];
   about: [null, About];
+  /** Downloads the browser for tests now */
+  getBrowser: [null, null];
+  /** Models that make pictures */
+  drawers: [null, {id: string; name: string; about: string}[]];
+  /** Saves a picture of a chat where the person says; null when they changed their mind */
+  savePicture: [{name: string; title: string}, string | null];
   /** note: what of the file was left out. pictures: whether the model can see those of a document */
   attach: [{title: string; data: Uint8Array; pictures: boolean}, {files: Attachment[]; note: string}];
   /** Saves an answer or a chat where the person says; null when they changed their mind */
@@ -366,4 +386,6 @@ export interface Bridge {
   listen(hear: (news: News) => void): void;
   /** The person clicked a notification of this chat */
   onShow(show: (id: string) => void): void;
+  /** Kit was opened with a folder while it runs: ask for it with askedFolder */
+  onFolder(come: () => void): void;
 }

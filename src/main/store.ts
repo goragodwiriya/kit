@@ -32,6 +32,9 @@ export const DEFAULTS: Settings = {
   theme: 'system',
   notify: true,
   webSearch: true,
+  pictures: true,
+  drawer: '',
+  reviewer: '',
   hosts: [],
   mcpOff: [],
   mcpTrust: []
@@ -139,6 +142,15 @@ export class Store {
       this.db.prepare('INSERT INTO messages (chat, seq, role, turn, body) SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ? FROM messages WHERE chat = ?')
         .run(chat, role, turn, json, chat);
     }
+  }
+
+  /** Names of the files that messages have */
+  files(): Set<string> {
+    const used = new Set<string>();
+    for (const {body} of this.db.prepare('SELECT body FROM messages').iterate() as Iterable<{body: string}>) {
+      for (const [name] of body.matchAll(/\b[0-9a-f]{32}\.\w+/g)) used.add(name);
+    }
+    return used;
   }
 
   /** Forget a question and everything after it */
