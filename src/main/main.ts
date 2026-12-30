@@ -77,6 +77,14 @@ const shellPath = async (): Promise<string> => {
   }
 };
 
+/** Not every home has these folders */
+const placeOf = (what: 'pictures' | 'documents' | 'downloads'): string => {
+  try {
+    return app.getPath(what);
+  } catch {
+    return app.getPath('home');
+  }
+};
 /** The language of this computer */
 const spokenHere = (): Language => languageOf(process.env.KIT_LANG ? [process.env.KIT_LANG] : app.getPreferredSystemLanguages());
 
@@ -256,7 +264,7 @@ const start = async (): Promise<void> => {
     const kinds = [{name: 'PDF', extensions: ['pdf']}, ...(office ? [{name: 'Word', extensions: ['docx']}] : []), {name: 'Markdown', extensions: ['md']}];
     const {canceled, filePath} = await dialog.showSaveDialog(window!, {
       title: tr(`บันทึกเป็น ${kinds.map(k => k.name).join(', ')}`, `Save as ${kinds.map(k => k.name).join(', ')}`), filters: kinds,
-      defaultPath: path.join(store.get('saved') || app.getPath('documents'), name.replace(/[/\\:*?"<>|\0-\x1f]+/g, ' ').trim().slice(0, 80) + '.pdf')
+      defaultPath: path.join(store.get('saved') || placeOf('documents'), name.replace(/[/\\:*?"<>|\0-\x1f]+/g, ' ').trim().slice(0, 80) + '.pdf')
     });
     if (canceled || !filePath) return null;
     const kind = path.extname(filePath).toLowerCase();
@@ -394,7 +402,7 @@ const start = async (): Promise<void> => {
     savePicture: async ({name, title}) => {
       const from = path.join(home, 'files', path.basename(name));
       const kind = path.extname(from);
-      const {canceled, filePath} = await dialog.showSaveDialog(window!, {title: tr('บันทึกรูป', 'Save the picture'), defaultPath: path.join(store.get('saved') || app.getPath('pictures'), (title.replace(/\.\w{2,5}$/, '').replace(/[/\\:*?"<>|\0-\x1f]+/g, ' ').trim().slice(0, 80) || tr('รูป', 'Picture')) + kind)});
+      const {canceled, filePath} = await dialog.showSaveDialog(window!, {title: tr('บันทึกรูป', 'Save the picture'), defaultPath: path.join(store.get('saved') || placeOf('pictures'), (title.replace(/\.\w{2,5}$/, '').replace(/[/\\:*?"<>|\0-\x1f]+/g, ' ').trim().slice(0, 80) || tr('รูป', 'Picture')) + kind)});
       if (canceled || !filePath) return null;
       const to = path.extname(filePath) ? filePath : filePath + kind;
       fs.copyFileSync(from, to);

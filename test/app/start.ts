@@ -24,6 +24,19 @@ export interface Started {
   close: () => Promise<void>;
 }
 
+/** The windows of several tests lie on each other: those below would be drawn only now and then */
+const AWAKE = ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'];
+
+const ready = async (app: ElectronApplication, wrong: string[], sign: string): Promise<Page> => {
+  const page = await app.firstWindow();
+  page.setDefaultTimeout(10000);
+  await page.emulateMedia({colorScheme: null}); // the colors that the program chose, not those of the test
+  page.on('pageerror', e => wrong.push(String(e)));
+  page.on('console', m => m.type() === 'error' && wrong.push(m.text()));
+  await page.waitForSelector(sign, {state: 'visible'});
+  return page;
+};
+
 /** hasKey: a key was given before. opened: a folder in the folder of the test that Kit is started with. language: of the computer */
 export const start = async (hasKey: boolean, opened = '', language = 'th'): Promise<Started> => {
   const dir = temporary('kit-app-');
@@ -40,14 +53,17 @@ export const start = async (hasKey: boolean, opened = '', language = 'th'): Prom
   if (hasKey) store.set('key', 'plain:sk-or-test');
   store.close();
   const environment = {...process.env as Record<string, string>, KIT_HOME: home, KIT_LANG: language, KIT_UPSTREAM: model.url, KIT_OLLAMA: model.url + '/none'};
-  const app = await _electron.launch({args: [root, ...(opened ? [path.join(dir, opened)] : [])], env: environment});
-  const page = await app.firstWindow();
+  const app = await _electron.launch({args: [root, ...(opened ? [path.join(dir, opened)] : []), ...AWAKE], env: environment}).catch(e => {
+    model.close(); // or the test would wait for it forever
+    throw e;
+  });
   const wrong: string[] = [];
-  page.setDefaultTimeout(10000);
-  await page.emulateMedia({colorScheme: null}); // the colors that the program chose, not those of the test
-  page.on('pageerror', e => wrong.push(String(e)));
-  page.on('console', m => m.type() === 'error' && wrong.push(m.text()));
-  await page.waitForSelector(hasKey ? '#box' : '#welcome form', {state: 'visible'});
+  const page = await ready(app, wrong, hasKey ? '#box' : '#welcome form').catch(e => {
+    console.error('Kit did not start:', e, wrong);
+    app.process().kill();
+    model.close();
+    throw e;
+  });
   return {
     dir, folder, model, app, page, wrong, environment,
     shot: async name => {
