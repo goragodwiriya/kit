@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import {after, before, test} from 'node:test';
+import {Meter, Relay} from '../src/main/relay.ts';
+import {fakeModel, type FakeModel} from './model.ts';
+
+let model: FakeModel;
+let relay: Relay;
+const costs: [string, number][] = [];
+before(async () => {
+  model = await fakeModel(() => [{text: 'long '.repeat(400)}]);
+  relay = new Relay({key: () => 'sk-secret', spent: (tag, usd) => costs.push([tag, usd]), upstream: model.url});
+  await relay.start();
+});
+after(() => {
+  relay.close();
+  model.close();
+});
+const post = (password: string, o: RequestInit = {}, path = '/v1/messages') => fetch(relay.url + path, {method: 'POST', headers: {authorization: `Bearer ${password}`, 'x-app': 'secret name', ...o.headers}, body: '{"model":"m","messages":[]}', signal: o.signal});
+
+test('only who has a password of now gets through, and only to the messages', async () => {
+  const password = relay.open('a');
+  assert.equal((await post('wrong')).status, 401);
+  assert.equal((await post(password, {headers: {origin: 'https://evil.example'}})).status, 401);
+  assert.equal((await post(password, {}, '/v1/key')).status, 404);
+  assert.equal(model.requests.length, 0);
+  const answer = await post(password);
+  assert.equal(answer.status, 200);
+  await answer.text();
+  assert.equal(model.headers[0].authorization, 'Bearer sk-secret');
+  assert.equal(model.headers[0]['x-app'], undefined);
+  assert.deepEqual(costs, [['a', 0.001]]);
+  relay.shut(password);
+  assert.equal((await post(password)).status, 401);
+});
+
+test('what a broken off answer cost is asked for afterwards', async () => {
+  costs.length = 0;
+  const stop = new AbortController();
+  const answer = await post(relay.open('b'), {signal: stop.signal});
+  await answer.body!.getReader().read();
+  stop.abort();
+  const end = Date.now() + 6000;
+  while (!costs.length && Date.now() < end) await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual(costs, [['b', 0.5]]);
+});
+
+test('the meter reads answers in pieces, and those that are not a stream', () => {
+  const stream = new Meter();
+  const bytes = new TextEncoder().encode('data: {"type":"message_start","message":{"id":"gen-1"}}\n\ndata: {"type":"content_block_delta","delta":{"text":"\\"cost\\": 9 ไทย"}}\n\ndata: {"type":"message_delta","usage":{"cost":0.02}}\n\n');
+  for (const byte of bytes) stream.read(Uint8Array.of(byte));
+  stream.end();
+  assert.deepEqual([stream.id, stream.cost], ['gen-1', 0.02]);
+  const whole = new Meter();
+  whole.read(new TextEncoder().encode('{"type":"message","id":"gen-2","usage":{"cost":0}}'));
+  whole.end();
+  assert.deepEqual([whole.id, whole.cost], ['gen-2', 0]);
+});

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <title>Kit</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="ui.js"></script>
+</head>
+<body>
+  <aside id="side">
+    <header>
+      <img src="icon.svg" alt="" width="26" height="26"><strong>Kit</strong>
+      <button type="button" class="tool" id="side_hide" title="ซ่อนรายการแชต (Ctrl+B)" data-icon="side"></button>
+    </header>
+    <button type="button" class="btn" id="new" title="Ctrl+N" data-icon="plus">แชตใหม่</button>
+    <label class="search" data-icon="search"><input type="search" id="search" placeholder="ค้นหาในแชต" aria-label="ค้นหาในแชต" title="Ctrl+K"></label>
+    <nav id="list"></nav>
+    <footer>
+      <span id="month"></span>
+      <button type="button" class="tool" id="settings" title="ตั้งค่า" data-icon="settings"></button>
+    </footer>
+  </aside>
+  <main id="main">
+    <header id="top">
+      <button type="button" class="tool" id="side_show" title="รายการแชต (Ctrl+B)" data-icon="side"></button>
+      <strong id="title"></strong>
+      <button type="button" class="tool" id="open_code" title="เปิดโปรเจ็คใน VS Code" data-icon="code"></button>
+      <button type="button" class="tool" id="open_folder" title="เปิดโฟลเดอร์" data-icon="folder"></button>
+      <button type="button" class="tool" id="open_web" title="เปิดเว็บของโปรเจ็ค" data-icon="globe"></button>
+    </header>
+    <div id="scroll"><div id="log"></div></div>
+    <div id="foot">
+      <button type="button" id="down" title="ไปข้อความล่าสุด" data-icon="arrowDown" hidden></button>
+      <h1 id="hello"></h1>
+      <div id="welcome" hidden></div>
+      <div id="editing" hidden><span data-icon="pencil">กำลังแก้ข้อความ คำตอบหลังจากนี้จะถูกแทนที่</span><button type="button" class="btn" id="cancel_edit">ยกเลิก</button></div>
+      <div id="box">
+        <p id="note" hidden></p>
+        <div id="files"></div>
+        <textarea id="input" rows="1" aria-label="ข้อความ"></textarea>
+        <div id="bar">
+          <button type="button" class="tool" id="attach" title="แนบรูปหรือไฟล์ข้อความ (วางหรือลากมาใส่ได้)" data-icon="paperclip"></button>
+          <label data-icon="shield"><select id="mode" aria-label="สิทธิ์ของแชตนี้" title="สิ่งที่ AI ทำได้ในแชตนี้ ทุกอย่างที่อ่านถูกส่งไปที่ผู้ให้บริการโมเดล"></select></label>
+          <span></span>
+          <select id="model" aria-label="โมเดล"></select>
+          <button type="button" id="send" disabled></button>
+        </div>
+      </div>
+      <div id="projects" class="suggest"></div>
+      <div id="suggest" class="suggest"></div>
+      <p id="small">AI ตอบผิดได้ ตรวจก่อนนำไปใช้</p>
+    </div>
+  </main>
+  <section id="preview" aria-label="ตัวอย่าง" hidden>
+    <header>
+      <strong id="preview_name"></strong>
+      <div class="parts"><button type="button" data-part="page">ตัวอย่าง</button><button type="button" data-part="code">โค้ด</button></div>
+      <button type="button" class="tool" id="preview_run" title="รันใหม่" data-icon="refresh"></button>
+      <button type="button" class="tool" id="preview_close" title="ปิด" data-icon="x"></button>
+    </header>
+    <div id="preview_notes" aria-live="polite"></div>
+    <div id="preview_page"></div>
+    <div id="preview_code" class="md" hidden></div>
+  </section>
+  <div id="toasts" aria-live="polite"></div>
+  <input type="file" id="picker" multiple hidden>
+</body>
+</html>

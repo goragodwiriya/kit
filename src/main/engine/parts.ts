@@ -1,0 +1,195 @@
+/**
+ * How the window shows what the engine does: one part per text and per tool.
+ * Every part is small enough to be stored with the chat.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import type {PermissionRuleValue, PermissionUpdate} from '@anthropic-ai/claude-agent-sdk';
+import type {structuredPatch as StructuredPatch} from 'diff';
+import type {Part, PartKind, Question} from '../../shared/types.ts';
+
+export type Input = Record<string, any>;
+interface Hunk {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  lines: string[];
+}
+
+export const MAX_OUTPUT = 4000;
+export const MAX_DIFF = 400;
+const MAX_ABOUT = 300;
+const MAX_COMMAND = 4000;
+
+/** Files that hold passwords and keys, as rules of Claude Code and as they appear in a command */
+export const SECRET_FILES = ['**/settings/database.php', '**/settings/config.php', '**/.env', '**/.env.*', '**/.vscode/sftp.json', '**/.claude/.credentials.json'];
+/** Logins and keys of the person's own programs, out of reach as well */
+export const PRIVATE_FILES = ['~/.ssh/**', '~/.gnupg/**', '~/.pgpass', '~/.my.cnf', '~/.claude.json', '~/.claude/.credentials.json', '~/.git-credentials', '~/.aws/**', '~/.config/gh/**', '~/.config/google-chrome/**', '~/.config/chromium/**', '~/.config/filezilla/**', '~/.mozilla/**', '~/.thunderbird/**', '~/.local/share/keyrings/**', '~/.docker/config.json'];
+const SECRET_IN_COMMAND = /settings\/(database|config)\.php|settings\/\S*[*?[]|\bcd\s+\S*settings\b|(^|[\s/'"=<])\.env(\.|\b)|sftp\.json|\.credentials\.json|\.claude\.json|\.ssh\b|\.pgpass|\.my\.cnf/;
+
+/** Work that is lost for good, or leaves this computer: asked about also where commands need no approval */
+const LOSES = [
+  /\bgit(\s+-[cC]\s+\S+|\s+--?[\w-]+(=\S+)?)*\s+(push|clean|rebase|restore|filter-branch|reset\b[^|;&\n]*--(hard|merge|keep)|checkout\b[^|;&\n]*\s(--|-f|--force|\.)(\s|$)|switch\b[^|;&\n]*\s(-f|--force|--discard-changes)\b|branch\b[^|;&\n]*\s(-D|--delete)\b|stash\s+(drop|clear))/,
+  /\bfind\b[^;&\n]*\s-(delete\b|exec(dir)?\s+rm\b)/,
+  /\bxargs\b[^;&|\n]*\brm\b/
+];
+const REMOVES_FOLDER = /\brm\s+([^|;&\n]*\s)?(-\w*[rR]\w*|--recursive)(?=\s|$)[^|;&\n]*/g;
+const onlyTemporary = (rm: string): boolean => {
+  const what = rm.split(/\s+/).slice(1).filter(word => word && !/^(-|\d?>)/.test(word));
+  return what.length > 0 && what.every(word => /^["']?\/tmp\/[^"'/]/.test(word) && !word.includes('..'));
+};
+export const loses = (command: string): boolean => LOSES.some(way => way.test(command)) || (command.match(REMOVES_FOLDER) || []).some(rm => !onlyTemporary(rm));
+
+const RECURSIVE_SEARCH = /\bgrep\b[^|;&]*\s(-[a-zA-Z]*[rR]|--recursive|--dereference-recursive)|(^|[|;&\s])rg\s/;
+
+/**
+ * Many commands run without asking. This keeps such a command from printing
+ * passwords and from destroying work by accident; it cannot stop one that
+ * hides what it does.
+ */
+export function guard(given: unknown): {decision: 'ask' | 'deny'; reason: string} | null {
+  const command = String(given);
+  if (SECRET_IN_COMMAND.test(command)) {
+    return {decision: 'ask', reason: 'This command names a file that holds passwords'};
+  }
+  if (loses(command)) {
+    return {decision: 'ask', reason: 'This cannot be taken back'};
+  }
+  return RECURSIVE_SEARCH.test(command)
+    ? {decision: 'deny', reason: 'Search folders with the Grep tool: it leaves out the files that hold passwords.'} : null;
+}
+
+const text = (value: unknown, max: number): string => {
+  const s = typeof value === 'string' ? value : value === undefined || value === null ? '' : JSON.stringify(value);
+  return s.length > max ? s.slice(0, max - 1) + '…' : s;
+};
+
+/** The start and the end of a long output */
+export function clip(value: unknown, max = MAX_OUTPUT): string {
+  const s = String(value ?? '');
+  if (s.length <= max) return s;
+  const half = Math.floor(max / 2);
+  return s.slice(0, half) + `\n… (${s.length - 2 * half}) …\n` + s.slice(-half);
+}
+
+/** Lines of a unified diff, cut to MAX_DIFF */
+export function patchLines(hunks: Hunk[] = []): string[] {
+  const lines: string[] = [];
+  for (const h of hunks) {
+    lines.push(`@@ -${h.oldStart},${h.oldLines} +${h.newStart},${h.newLines} @@`, ...h.lines.filter(l => !l.startsWith('\\')));
+  }
+  const cut = lines.length - MAX_DIFF;
+  return (cut > 0 ? [...lines.slice(0, MAX_DIFF), `… (${cut}) …`] : lines).map(l => text(l, 500));
+}
+
+const readFile = (file: string): string | null => {
+  try {
+    return fs.statSync(file).size > 2_000_000 ? null : fs.readFileSync(file, 'utf8');
+  } catch {
+    return '';
+  }
+};
+
+/** What an edit is going to change, before it is made */
+export function plannedDiff(tool: string, input: Input, structuredPatch: typeof StructuredPatch): string[] {
+  if (tool === 'NotebookEdit') {
+    return patchLines([{oldStart: 1, oldLines: 0, newStart: 1, newLines: 0, lines: String(input.new_source ?? '').split('\n').map(l => '+' + l)}]);
+  }
+  const old = readFile(input.file_path);
+  let after = String(input.content ?? '');
+  if (old === null) return [];
+  if (tool === 'Edit') {
+    const from = String(input.old_string ?? '');
+    const to = String(input.new_string ?? '');
+    // Without a match Claude Code will refuse the edit itself
+    after = from === '' ? to : input.replace_all ? old.split(from).join(to) : old.replace(from, () => to);
+  }
+  return patchLines(structuredPatch('a', 'b', old, after, '', '', {context: 3}).hunks);
+}
+
+const LOOK = new Set(['Read', 'Grep', 'Glob', 'LS', 'WebFetch', 'ToolSearch']);
+const EDIT = new Set(['Edit', 'Write', 'NotebookEdit']);
+
+export function describe(tool: string, given: unknown, cwd: string): Part & {kind: PartKind; about: string; tool: string} {
+  const input: Input = given && typeof given === 'object' ? given : {};
+  const file = (f: unknown): string => {
+    const p = String(f ?? '');
+    const inside = path.relative(cwd, p);
+    return inside && !inside.startsWith('..') && !path.isAbsolute(inside) ? inside : p;
+  };
+  const part: ReturnType<typeof describe> = {type: 'tool', tool, kind: LOOK.has(tool) ? 'look' : EDIT.has(tool) ? 'edit' : 'other', about: ''};
+  const whole = input.file_path ?? input.notebook_path;
+  if (whole) part.file = text(whole, 1000);
+  if (tool === 'Bash') {
+    part.kind = 'run';
+    part.about = text(input.description || input.command, MAX_ABOUT);
+    part.command = text(input.command, MAX_COMMAND);
+  } else if (EDIT.has(tool)) {
+    part.about = text(file(input.file_path ?? input.notebook_path), MAX_ABOUT);
+  } else if (tool === 'Read') {
+    part.about = text(file(input.file_path) + (input.offset ? `:${input.offset}` : ''), MAX_ABOUT);
+  } else if (tool === 'Grep' || tool === 'Glob') {
+    part.about = text([input.pattern, input.path && file(input.path)].filter(Boolean).join('  '), MAX_ABOUT);
+  } else if (tool === 'SandboxNetworkAccess') {
+    part.kind = 'site';
+    part.tool = '';
+    part.about = text(input.host, MAX_ABOUT);
+  } else if (tool === 'AskUserQuestion') {
+    part.kind = 'question';
+    part.about = text((input.questions || []).map((q: Question) => q.question).join(' / '), MAX_ABOUT);
+  } else if (tool === 'ExitPlanMode') {
+    part.kind = 'plan';
+    part.plan = clip(input.plan, 20000);
+  } else {
+    const mcp = /^mcp__(.+?)__(.+)$/.exec(tool);
+    if (mcp) {
+      part.tool = `${mcp[1]} ${mcp[2]}`;
+      part.kind = 'look';
+    }
+    part.about = text(input.description ?? input.url ?? input.query ?? input.skill
+      ?? Object.values(input).filter(v => ['string', 'number'].includes(typeof v)).join(' '), MAX_ABOUT);
+  }
+  return part;
+}
+
+const resultText = (content: unknown): string => (typeof content === 'string' ? content
+  : (Array.isArray(content) ? content : []).map(c => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n'));
+
+/** Put the result of a tool into its part */
+export function finishPart(part: Part, block: {content?: unknown; is_error?: boolean}, result: any): void {
+  const output = resultText(block.content).replace(/<\/?tool_use_error>/g, '');
+  part.state = block.is_error ? (['denied', 'stopped'].includes(part.state!) ? part.state : 'error') : 'ok';
+  if (part.state === 'error') {
+    part.out = clip(output);
+  } else if (part.state === 'ok' && part.kind === 'edit' && result && typeof result === 'object') {
+    const lines = patchLines(result.structuredPatch);
+    part.diff = lines.length ? lines : typeof result.content === 'string'
+      ? patchLines([{oldStart: 0, oldLines: 0, newStart: 1, newLines: result.content.split('\n').length, lines: result.content.replace(/\n$/, '').split('\n').map((l: string) => '+' + l)}])
+      : part.diff;
+    part.isNew = result.type === 'create' || undefined;
+  } else if (part.state === 'ok' && part.kind === 'run') {
+    part.out = clip(output);
+  } else if (part.state === 'ok' && part.kind === 'question') {
+    const answers = (result && result.answers) || {};
+    part.answers = Object.entries(answers).map(([q, a]) => [text(q, MAX_ABOUT), text(a, 1000)]);
+  }
+}
+
+/** A permission rule as the settings of Claude Code write it */
+export const ruleText = (rule: PermissionRuleValue): string => (rule.ruleContent ? `${rule.toolName}(${rule.ruleContent})` : rule.toolName);
+
+/**
+ * What "do not ask again" would allow, taken from the suggestions of Claude
+ * Code: the narrowest one. Null when it must be asked every time.
+ */
+export function standing(list: PermissionUpdate[] = []): {type: 'rules'; rules: PermissionRuleValue[]; show: string[]} | {type: 'edits'; show: string[]} | null {
+  const rules = list.flatMap(s => (s.type === 'addRules' && s.behavior === 'allow' ? s.rules : []));
+  if (rules.length) {
+    return {type: 'rules', rules, show: rules.map(ruleText)};
+  }
+  if (list.some(s => s.type === 'addDirectories')) {
+    return null; // all edits of this chat could then change files outside of the project
+  }
+  return list.some(s => s.type === 'setMode' && s.mode === 'acceptEdits') ? {type: 'edits', show: []} : null;
+}

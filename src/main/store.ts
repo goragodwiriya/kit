@@ -1,0 +1,186 @@
+/** Everything that is kept: chats, their messages, what they cost, projects and settings (kit.db) */
+import {DatabaseSync} from 'node:sqlite';
+import type {ChatRow, Message, Mode, Settings, Spent} from '../shared/types.ts';
+
+export interface StoredProject {
+  path: string;
+  name: string;
+  mode: Mode;
+  url: string;
+  added: string;
+}
+
+/** What the next question of a chat needs, beside its row */
+export interface Memory {
+  /** Session of Claude Code */
+  session: string;
+  /** Where that session goes on after messages were taken back */
+  at: string;
+  /** Its latest message */
+  leaf: string;
+  rules: {toolName: string; ruleContent?: string}[];
+}
+
+const MAX_TITLE = 120;
+const NO_MEMORY: Memory = {session: '', at: '', leaf: '', rules: []};
+
+export const DEFAULTS: Settings = {
+  models: ['deepseek/deepseek-v4.1-flash-1214', 'subquadratic/subq-savant-1.5', 'anthropic/claude-sonnet-5.6'],
+  model: 'deepseek/deepseek-v4.1-flash-1214',
+  instructions: '',
+  mode: 'read',
+  theme: 'system'
+};
+
+/** One line that names a chat */
+export const titleOf = (text: string): string => {
+  const line = [...text.replace(/\s+/g, ' ').trim()];
+  return line.length > MAX_TITLE ? line.slice(0, MAX_TITLE - 1).join('').trimEnd() + '…' : line.join('');
+};
+
+export class Store {
+  private readonly db: DatabaseSync;
+
+  constructor(file: string) {
+    this.db = new DatabaseSync(file);
+    this.db.exec(`
+      PRAGMA journal_mode = WAL;
+      PRAGMA foreign_keys = ON;
+      PRAGMA secure_delete = ON; -- a deleted chat or an old key is not left in the file
+      CREATE TABLE IF NOT EXISTS chats (
+        id TEXT PRIMARY KEY, project TEXT NOT NULL, title TEXT NOT NULL, model TEXT NOT NULL, mode TEXT NOT NULL,
+        memory TEXT NOT NULL DEFAULT '{}', updated TEXT NOT NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS messages (
+        chat TEXT NOT NULL REFERENCES chats (id) ON DELETE CASCADE, seq INTEGER NOT NULL, role TEXT NOT NULL, turn TEXT NOT NULL,
+        body TEXT NOT NULL, PRIMARY KEY (chat, seq)
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS costs (at TEXT NOT NULL, chat TEXT NOT NULL, turn TEXT NOT NULL, project TEXT NOT NULL, usd REAL NOT NULL) STRICT;
+      CREATE INDEX IF NOT EXISTS costs_chat ON costs (chat, turn);
+      CREATE TABLE IF NOT EXISTS projects (path TEXT PRIMARY KEY, name TEXT NOT NULL, mode TEXT NOT NULL, url TEXT NOT NULL, added TEXT NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+    `);
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  all(work: () => void): void {
+    this.db.exec('BEGIN');
+    try {
+      work();
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
+  // ---- Chats ----------------------------------------------------------------
+  chats(): ChatRow[] {
+    return this.db.prepare('SELECT id, project, title, model, mode, updated FROM chats ORDER BY updated DESC').all() as unknown as ChatRow[];
+  }
+
+  chat(id: string): ChatRow | null {
+    return (this.db.prepare('SELECT id, project, title, model, mode, updated FROM chats WHERE id = ?').get(id) as unknown as ChatRow) || null;
+  }
+
+  saveChat(chat: ChatRow): void {
+    this.db.prepare(`INSERT INTO chats (id, project, title, model, mode, updated) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET title = excluded.title, model = excluded.model, mode = excluded.mode, updated = excluded.updated`)
+      .run(chat.id, chat.project, chat.title, chat.model, chat.mode, chat.updated);
+  }
+
+  /** What it cost stays: the money is spent */
+  removeChat(id: string): void {
+    this.db.prepare('DELETE FROM chats WHERE id = ?').run(id);
+  }
+
+  memory(id: string): Memory {
+    const row = this.db.prepare('SELECT memory FROM chats WHERE id = ?').get(id) as {memory: string} | undefined;
+    return {...NO_MEMORY, ...(row ? JSON.parse(row.memory) : {})};
+  }
+
+  saveMemory(id: string, memory: Memory): void {
+    this.db.prepare('UPDATE chats SET memory = ? WHERE id = ?').run(JSON.stringify(memory), id);
+  }
+
+  /** Ids of the chats with this text in their title or messages */
+  search(text: string): string[] {
+    const like = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
+    // messages are JSON: a quote or line break is written there as in JSON
+    const inJson = `%${JSON.stringify(text).slice(1, -1).replace(/[\\%_]/g, '\\$&')}%`;
+    return (this.db.prepare(`SELECT id FROM chats WHERE title LIKE ? ESCAPE '\\'
+      OR id IN (SELECT chat FROM messages WHERE body LIKE ? ESCAPE '\\')`).all(like, inJson) as {id: string}[]).map(r => r.id);
+  }
+
+  // ---- Messages -------------------------------------------------------------
+  messages(chat: string): Message[] {
+    const cost = new Map((this.db.prepare('SELECT turn, SUM(usd) AS usd FROM costs WHERE chat = ? GROUP BY turn').all(chat) as {turn: string; usd: number}[]).map(c => [c.turn, c.usd]));
+    return (this.db.prepare('SELECT role, turn, body FROM messages WHERE chat = ? ORDER BY seq').all(chat) as {role: Message['role']; turn: string; body: string}[])
+      .map(m => ({role: m.role, turn: m.turn, ...JSON.parse(m.body), ...(m.role === 'assistant' && cost.has(m.turn) ? {cost: cost.get(m.turn)} : {})}));
+  }
+
+  /** Add a message, or write the one of this turn anew */
+  saveMessage(chat: string, message: Message): void {
+    const {role, turn, cost: _, ...body} = message;
+    const json = JSON.stringify(body);
+    if (!this.db.prepare('UPDATE messages SET body = ? WHERE chat = ? AND turn = ? AND role = ?').run(json, chat, turn, role).changes) {
+      this.db.prepare('INSERT INTO messages (chat, seq, role, turn, body) SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ? FROM messages WHERE chat = ?')
+        .run(chat, role, turn, json, chat);
+    }
+  }
+
+  /** Forget a question and everything after it */
+  takeBack(chat: string, turn: string): void {
+    this.db.prepare('DELETE FROM messages WHERE chat = ? AND seq >= (SELECT MIN(seq) FROM messages WHERE chat = ? AND turn = ?)').run(chat, chat, turn);
+  }
+
+  // ---- Costs ----------------------------------------------------------------
+  addCost(chat: string, turn: string, project: string, usd: number, at = new Date().toISOString()): void {
+    this.db.prepare('INSERT INTO costs (at, chat, turn, project, usd) VALUES (?, ?, ?, ?, ?)').run(at, chat, turn, project, usd);
+  }
+
+  costOf(chat: string, turn: string): number {
+    return (this.db.prepare('SELECT COALESCE(SUM(usd), 0) AS usd FROM costs WHERE chat = ? AND turn = ?').get(chat, turn) as {usd: number}).usd;
+  }
+
+  spent(now = new Date()): Record<string, Spent> {
+    const month = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+    return Object.fromEntries((this.db.prepare('SELECT project, SUM(usd) AS total, SUM(CASE WHEN at >= ? THEN usd ELSE 0 END) AS month FROM costs GROUP BY project').all(month) as
+      {project: string; total: number; month: number}[]).map(r => [r.project, {month: r.month, total: r.total}]));
+  }
+
+  // ---- Projects -------------------------------------------------------------
+  projects(): StoredProject[] {
+    return this.db.prepare('SELECT * FROM projects ORDER BY added').all() as unknown as StoredProject[];
+  }
+
+  saveProject(p: StoredProject): void {
+    this.db.prepare('INSERT OR REPLACE INTO projects (path, name, mode, url, added) VALUES (?, ?, ?, ?, ?)').run(p.path, p.name, p.mode, p.url, p.added);
+  }
+
+  removeProject(folder: string): void {
+    this.db.prepare('DELETE FROM projects WHERE path = ?').run(folder);
+  }
+
+  // ---- Settings -------------------------------------------------------------
+  get(name: string): string {
+    return (this.db.prepare('SELECT value FROM settings WHERE name = ?').get(name) as {value: string} | undefined)?.value ?? '';
+  }
+
+  set(name: string, value: string): void {
+    this.db.prepare('INSERT OR REPLACE INTO settings (name, value) VALUES (?, ?)').run(name, value);
+  }
+
+  settings(): Settings {
+    return {...DEFAULTS, ...JSON.parse(this.get('settings') || '{}')};
+  }
+
+  saveSettings(change: Partial<Settings>): Settings {
+    const settings = {...this.settings(), ...change};
+    this.set('settings', JSON.stringify(settings));
+    return settings;
+  }
+}
