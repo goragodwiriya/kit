@@ -1,0 +1,10 @@
+[Nemo Action]
+Name=Open as a project in Kit
+Name[th]=เปิดเป็นโปรเจ็คใน Kit
+Comment=Let the AI work on this folder in Kit
+Comment[th]=ให้ AI ทำงานกับโฟลเดอร์นี้ใน Kit
+Exec=kit-ai %P
+Selection=none
+Extensions=any;
+UriScheme=file
+Icon-Name=kit-ai

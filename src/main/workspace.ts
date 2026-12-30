@@ -56,8 +56,8 @@ export class Workspace {
         entries = fs.readdirSync(path.join(project, folder), {withFileTypes: true});
       } catch {}
       for (const e of entries) {
-        if (e.isFile()) files.push(path.join(folder, e.name));
-        else if (e.isDirectory() && !['.git', 'node_modules'].includes(e.name)) folders.push(path.join(folder, e.name));
+        if (e.isFile()) files.push(path.posix.join(folder, e.name));
+        else if (e.isDirectory() && !['.git', 'node_modules'].includes(e.name)) folders.push(path.posix.join(folder, e.name));
       }
     }
     return files;

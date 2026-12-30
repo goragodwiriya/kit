@@ -15,7 +15,7 @@ import {DRAWERS, type Wanted} from '../drawing.ts';
 import {titleOf, type Memory, type Store} from '../store.ts';
 import {Circles, SAME_AGAIN} from './circles.ts';
 import {CREATE_PICTURE, READ_DOCUMENT, STOCK_PICTURES, WEB_SEARCH, ownTools, readsAsDocument} from './ownTools.ts';
-import {OWN_NAMES, PRIVATE_FILES, SECRET_FILES, clip, describe, finishPart, guard, plannedDiff, resultText, ruleText, standing, type Input} from './parts.ts';
+import {OWN_NAMES, PRIVATE_FILES, SECRET_FILES, SHELLS, clip, describe, finishPart, guard, plannedDiff, resultText, ruleText, standing, type Input} from './parts.ts';
 import {keepFile, keepPicture, kindOf, picturesIn, withPictures} from './pictures.ts';
 import {Projects, Refused, resolve, within} from './projects.ts';
 import {serverOf, type Servers} from './servers.ts';
@@ -41,7 +41,12 @@ const SMALL_WINDOW = 100000;
 const fullAt = (window: number): number => (window < SMALL_WINDOW ? window * 0.72 : Math.min(window, MAX_WINDOW) - 33000);
 const BROWSER_COMMAND = /\bkit-(look|e2e)\b/;
 const PROJECT_MODES: Mode[] = ['default', 'acceptEdits', 'plan'];
-const PROJECT_TOOLS = ['Task', 'AskUserQuestion', 'Bash', 'Edit', 'EnterPlanMode', 'ExitPlanMode', 'Glob', 'Grep', 'NotebookEdit', 'Read', 'Skill', 'ToolSearch', 'WebFetch', 'Write'];
+const WINDOWS = process.platform === 'win32';
+/** What a program needs there to work at all */
+const WINDOWS_NAMES = ['SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'USERPROFILE', 'USERNAME', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE'];
+/** A file as the rules of Claude Code write it */
+const ruleFile = (file: string): string => (WINDOWS ? '//' + file.replace(/^([A-Za-z]):/, (_, drive: string) => drive.toLowerCase()).replaceAll('\\', '/') : '/' + file);
+const PROJECT_TOOLS = ['Task', 'AskUserQuestion', 'Bash', ...(WINDOWS ? ['PowerShell'] : []), 'Edit', 'EnterPlanMode', 'ExitPlanMode', 'Glob', 'Grep', 'NotebookEdit', 'Read', 'Skill', 'ToolSearch', 'WebFetch', 'Write'];
 const TOOLS: Partial<Record<Mode, string[]>> = {chat: ['WebFetch'], read: ['Glob', 'Grep', 'Read', 'ToolSearch', 'WebFetch']};
 
 const PICTURE = /\.(png|jpe?g|gif|webp)$/i;
@@ -97,6 +102,8 @@ export interface EngineOptions {
   root: string;
   /** Makes sure that the browser for tests is there */
   browser: () => Promise<void>;
+  /** Claude Code itself: ready() waits until it is there, file() is where; undefined: the Agent SDK knows */
+  claude?: {ready: () => Promise<void>; file: () => string | undefined};
   /** PATH of the person's shell: started from the desktop, the app itself has a poor one */
   path?: string;
 }
@@ -118,8 +125,9 @@ export class Chats {
     const own = path.join(os.homedir(), '.claude', 'CLAUDE.md');
     if (!fs.existsSync(link) && fs.existsSync(own)) {
       fs.rmSync(link, {force: true});
-      fs.symlinkSync(own, link);
+      if (!WINDOWS) fs.symlinkSync(own, link);
     }
+    if (WINDOWS && fs.existsSync(own)) fs.copyFileSync(own, link); // links are for administrators there
   }
 
   get(id: string): Chat {
@@ -209,9 +217,10 @@ export class Chats {
   /** Starts the MCP servers to see which of them work and what they can do */
   async checkServers(): Promise<ServerState[]> {
     const {o} = this;
+    await o.claude?.ready();
     const password = o.relay.open('');
     try {
-      return await o.servers.check(o.query, {cwd: path.join(o.home, 'talk'), tools: [], strictMcpConfig: true, settings: {disableAutoMode: 'disable'}, env: this.environment('none')}, {url: o.relay.url, password});
+      return await o.servers.check(o.query, {pathToClaudeCodeExecutable: o.claude?.file(), cwd: path.join(o.home, 'talk'), tools: [], strictMcpConfig: true, settings: {disableAutoMode: 'disable'}, env: this.environment('none')}, {url: o.relay.url, password});
     } finally {
       o.relay.shut(password);
     }
@@ -220,8 +229,9 @@ export class Chats {
   private environment(password: string): Record<string, string | undefined> {
     const {o} = this;
     return {
-      ...Object.fromEntries(['HOME', 'USER', 'LANG', 'LC_ALL', 'SHELL', 'TMPDIR', 'XDG_RUNTIME_DIR', 'XDG_CACHE_HOME', 'PLAYWRIGHT_BROWSERS_PATH', 'SSH_AUTH_SOCK'].filter(k => process.env[k]).map(k => [k, process.env[k]])),
+      ...Object.fromEntries(['HOME', 'USER', 'LANG', 'LC_ALL', 'SHELL', 'TMPDIR', 'XDG_RUNTIME_DIR', 'XDG_CACHE_HOME', 'PLAYWRIGHT_BROWSERS_PATH', 'SSH_AUTH_SOCK', ...(WINDOWS ? WINDOWS_NAMES : [])].filter(k => process.env[k]).map(k => [k, process.env[k]])),
       PATH: o.path || process.env.PATH,
+      KIT_NODE: process.execPath, // for kit-look and kit-e2e: there may be no other
       CLAUDE_CONFIG_DIR: path.join(o.home, 'claude'),
       ANTHROPIC_BASE_URL: o.relay.url,
       ANTHROPIC_AUTH_TOKEN: password,
@@ -260,6 +270,7 @@ export class Chats {
     const small = window < SMALL_WINDOW;
     const projects = this.projects.list().map(p => `- ${p.name}: ${p.path}`).join('\n');
     return {
+      pathToClaudeCodeExecutable: o.claude?.file(),
       cwd: folder,
       model,
       permissionMode: project ? (mode as 'default' | 'acceptEdits' | 'plan') : 'default',
@@ -274,7 +285,7 @@ export class Chats {
           // What a command may read in the sandbox may be read with the other tools too.
           // Approved for this chat before: Claude Code itself forgets that when a turn ends
           allow: [...(inSandbox || mode === 'read' ? ['Read(//**)'] : []), ...memory.rules.map(ruleText)],
-          deny: [...SECRET_FILES.map(f => '//' + f), ...PRIVATE_FILES, ...database.map(f => '/' + f)].flatMap(f => [`Read(${f})`, `Edit(${f})`])
+          deny: [...SECRET_FILES.map(f => '//' + f), ...PRIVATE_FILES, ...database.map(ruleFile)].flatMap(f => [`Read(${f})`, `Edit(${f})`])
         },
         disableAutoMode: 'disable',
         autoMemoryEnabled: false,
@@ -444,7 +455,7 @@ class Chat {
     }
     const text = resultText(content);
     if (part.tool === OWN_NAMES.stock_pictures) {
-      for (const [, file, title] of text.matchAll(/^(.+?) \| \d+x\d+ \| (.+?)(?: \/ .+)? \|/gm)) add(keepPicture(home, file.replace(/images(?=[^/]*\/[^/]*$)/, 'thumbs')), title, file);
+      for (const [, file, title] of text.matchAll(/^(.+?) \| \d+x\d+ \| (.+?)(?: \/ .+)? \|/gm)) add(keepPicture(home, file.replace(/images(?=[^\\/]*[\\/][^\\/]*$)/, 'thumbs')), title, file);
     } else if (part.kind === 'run' || part.tool === OWN_NAMES.create_picture) {
       const since = part.kind === 'run' ? (this.begun.get(part.id!) || Date.now()) - 1000 : 0;
       for (const file of picturesIn(`${part.command || ''}\n${text}`, this.folder)) {
@@ -595,6 +606,9 @@ class Chat {
     let result: Extract<SDKMessage, {type: 'result'}> | null = null;
     const text = {part: -1};
     try {
+      // The person does not have to wait for a download that they stopped
+      await Promise.race([owner.o.claude?.ready(), new Promise(resolve => this.abort.signal.addEventListener('abort', resolve, {once: true}))]);
+      if (this.stopped) return;
       const options = await owner.options(this, password, toolsPassword);
       live = owner.o.query({
         prompt: prompt(),
@@ -626,7 +640,7 @@ class Chat {
                   if (readsAsDocument(file) && !/\.(rtf|csv)$/i.test(file)) return deny('deny', `Read cannot open this kind of file. Use ${READ_DOCUMENT} with the same file_path.`);
                   if (PICTURE.test(file) && !owner.o.about(row.model).images) return deny('deny', 'You cannot see pictures. Tell the user to choose a model that can, or go on without it.');
                 }
-                if (tool !== 'Bash') return {};
+                if (!SHELLS.has(tool)) return {};
                 const found = guard(input.command);
                 if (found) return deny(found.decision, found.reason);
                 if (BROWSER_COMMAND.test(String(input.command))) {
@@ -950,6 +964,7 @@ class Chat {
     if (!this.owner.o.store.messages(this.row.id).some(m => m.turn === turn)) throw new Refused('ไม่พบข้อความนี้แล้ว');
     let files: {canRewind: boolean; error?: string; filesChanged?: string[]; skippedLinks?: number} = {canRewind: true};
     if (this.row.project && this.memory.session) {
+      await this.owner.o.claude?.ready();
       const {promise: finished, resolve: finish} = Promise.withResolvers<void>();
       const live = this.owner.o.query({
         prompt: (async function* () {

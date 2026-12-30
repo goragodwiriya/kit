@@ -19,7 +19,8 @@ export class Browser {
   /** Whether it is on this computer */
   get there(): boolean {
     const {browsers} = JSON.parse(fs.readFileSync(path.join(this.packages, 'browsers.json'), 'utf8')) as {browsers: {name: string; revision: string}[]};
-    const all = process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache'), 'ms-playwright');
+    const cache = process.platform === 'win32' ? process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData/Local') : process.env.XDG_CACHE_HOME || path.join(os.homedir(), '.cache');
+    const all = process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(cache, 'ms-playwright');
     return fs.existsSync(path.join(all, `${NAME.replace(/-/g, '_')}-${browsers.find(b => b.name === NAME)!.revision}`, 'INSTALLATION_COMPLETE'));
   }
 

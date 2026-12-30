@@ -19,6 +19,7 @@ test('paths of pictures are found in the output of commands and in answers', () 
   const text = `Screenshot: /tmp/kit-look/shop-1/2.png
 saved "my pictures/a b.jpg", out=b.webp and 'c d.gif'; not d.pngx nor e.txt (~/f.svg)`;
   assert.deepEqual(picturesIn(text, '/p'), ['/tmp/kit-look/shop-1/2.png', '/p/my pictures/a b.jpg', '/p/b.webp', '/p/c d.gif', path.join(process.env.HOME!, 'f.svg')]);
+  assert.deepEqual(picturesIn('Screenshot: /tmp/kit-look/ร้าน ของฉัน-1/1.png\n            /tmp/kit-look/ร้าน ของฉัน-1/2.png\nContent:\n/a.png and /b.png', '/p'), ['/tmp/kit-look/ร้าน ของฉัน-1/1.png', '/tmp/kit-look/ร้าน ของฉัน-1/2.png', '/a.png', '/b.png']);
   const seen: string[] = [];
   const shown = withPictures('![หน้าแรก](/tmp/a%20b.png) ![x](https://example.com/x.png) ![no](missing.png) [link](/tmp/c.png)', file => {
     seen.push(file);

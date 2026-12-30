@@ -7,6 +7,8 @@ import type {News} from '../shared/types.ts';
 const HIGH = 400_000;
 const LOW = 50_000;
 
+const WINDOWS = process.platform === 'win32';
+
 interface Terminal {
   pty: IPty;
   behind: number;
@@ -15,13 +17,13 @@ interface Terminal {
 
 export class Terminals {
   private readonly all = new Map<string, Terminal>();
-  private readonly shell = process.env.SHELL || '/bin/bash';
+  private readonly shell = WINDOWS ? 'powershell.exe' : process.env.SHELL || '/bin/bash';
   private readonly env: Record<string, string>;
   private readonly tell: (news: News) => void;
 
   constructor(o: {PATH: string; tell: (news: News) => void}) {
     const own = Object.entries(process.env).filter(([name, value]) => value !== undefined && !/^(ELECTRON_|KIT_|CHROME_|NODE_ENV$)/.test(name)) as [string, string][];
-    this.env = {...Object.fromEntries(own), PATH: o.PATH, COLORTERM: 'truecolor', TERM_PROGRAM: 'Kit'};
+    this.env = {...Object.fromEntries(own), PATH: o.PATH, KIT_NODE: process.execPath, COLORTERM: 'truecolor', TERM_PROGRAM: 'Kit'};
     this.tell = o.tell;
   }
 
@@ -68,6 +70,7 @@ export class Terminals {
 
   /** What runs in the terminal of this project, '' when the shell waits for a command */
   busy(project: string): string {
+    if (WINDOWS) return ''; // nobody knows it there
     const name = this.all.get(project)?.pty.process || '';
     return path.basename(name) === path.basename(this.shell) ? '' : name;
   }

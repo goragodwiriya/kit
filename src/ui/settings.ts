@@ -18,6 +18,7 @@ const SECTIONS: [Section, string, Icon][] = [['general', 'ทั่วไป', '
 const SHORTCUTS = [['Ctrl+N', 'แชตใหม่'], ['Ctrl+K', 'ค้นหาในแชต'], ['Ctrl+B', 'ซ่อนหรือแสดงรายการแชต'], ['Ctrl+M', 'เลือกโมเดล'], ['Ctrl+,', 'ตั้งค่า'], ['Ctrl+E', 'ไฟล์ของโปรเจ็ค'], ['Ctrl+G', 'การแก้ไขและ commit'], ['Ctrl+`', 'เทอร์มินัล'], ['Esc', 'หยุดคำตอบ']];
 const SERVER_STATE: Record<ServerState['state'], string> = {connected: 'เชื่อมแล้ว', failed: 'เชื่อมไม่ได้', 'needs-auth': 'ต้องเข้าสู่ระบบ', pending: 'ยังไม่ตอบ', disabled: 'ปิดอยู่'};
 
+const WHY_NO_SANDBOX = (platform: string): string => (platform === 'win32' ? 'บน Windows ยังไม่มี sandbox' : 'เครื่องนี้ใช้ sandbox ไม่ได้ ต้องติดตั้ง bubblewrap กับ socat และระบบต้องอนุญาตให้ใช้');
 const options = (list: [string, string][], now: string): string => list.map(([v, text]) => `<option value="${v}"${v === now ? ' selected' : ''}>${text}</option>`).join('');
 const check = (name: string, on: boolean, text: string, about = ''): string => `<label class="switch"><input type="checkbox" name="${name}"${on ? ' checked' : ''}><span>${text}${about ? `<small>${about}</small>` : ''}</span></label>`;
 
@@ -263,7 +264,7 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
       + `<label>โมเดลที่สร้างรูป<select name="drawer">${options(drawers.map((d): [string, string] => [d.id, `${d.name} · ${d.about}`]), settings.drawer || drawers[0].id)}</select></label>`
       + `<h3>ตรวจงาน</h3><label>โมเดลที่ตรวจเมื่อกดปุ่ม “ตรวจงาน”<select name="reviewer">${options(reviewers, settings.reviewer)}</select></label>`
       + '<p class="comment">แค่ให้ AI ตัวใหม่ที่ไม่เห็นแชตเดิมตรวจซ้ำก็เจอข้อผิดร้ายแรงได้แล้ว แม้ใช้โมเดลเดียวกัน ถ้าเป็นงานสำคัญ เช่น การเข้าสู่ระบบหรือการเงิน เลือกโมเดลที่เก่งกว่าจะเจอครบกว่า รายการนี้คือโมเดลที่ติดดาวไว้</p>'
-      + `<h3>คำสั่งในโปรเจ็ค</h3><p>${sandbox ? 'คำสั่งที่ AI รันอยู่ใน sandbox: อ่านเครื่องได้ แก้ได้เฉพาะโฟลเดอร์ของโปรเจ็คกับ /tmp และต่อได้เฉพาะเว็บในเครื่องกับแหล่งแพ็กเกจ' : '<span class="warning">เครื่องนี้ใช้ sandbox ไม่ได้ (ต้องมี bubblewrap กับ socat) AI จึงถามก่อนรันคำสั่งแทบทุกคำสั่ง</span>'}</p>`
+      + `<h3>คำสั่งในโปรเจ็ค</h3><p>${sandbox ? 'คำสั่งที่ AI รันอยู่ใน sandbox: อ่านเครื่องได้ แก้ได้เฉพาะโฟลเดอร์ของโปรเจ็คกับ /tmp และต่อได้เฉพาะเว็บในเครื่องกับแหล่งแพ็กเกจ' : `<span class="warning">${WHY_NO_SANDBOX(o.state().platform)} AI จึงถามก่อนรันคำสั่งแทบทุกคำสั่ง</span>`}</p>`
       + `<label>เว็บอื่นที่คำสั่งใน sandbox ต่อได้ บรรทัดละหนึ่งเว็บ<textarea name="hosts" rows="4" placeholder="api.example.com&#10;*.example.com">${esc(settings.hosts.join('\n'))}</textarea></label>`
       + '<p class="comment">เว็บที่รับไฟล์ได้ ทำให้คำสั่งส่งไฟล์ในเครื่องออกไปได้ ใส่เฉพาะที่จำเป็น</p>');
     at.addEventListener('change', e => {
@@ -307,7 +308,7 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
     if (!still('about')) return;
     const has = (on: boolean, text: string, without: string): string => `<li class="${on ? 'is-good' : 'is-missing'}">${icon(on ? 'check' : 'x')}<span>${text}${on ? '' : `<small>${without}</small>`}</span></li>`;
     const at = fresh(`<p><b>Kit ${esc(a.version)}</b></p><p class="comment">แชต ค่าตั้ง และไฟล์ที่แนบเก็บที่ <code>${esc(a.home)}</code> <button type="button" class="link" data-open>เปิดโฟลเดอร์</button></p>`
-      + '<h3>โปรแกรมช่วยในเครื่องนี้</h3><ul class="helpers">' + has(a.sandbox, 'Sandbox (bubblewrap, socat)', 'AI ต้องถามก่อนรันคำสั่งแทบทุกคำสั่ง') + has(a.poppler, 'Poppler', 'ภาษาไทยใน PDF บางไฟล์อ่านไม่ครบ ติดตั้ง poppler-utils')
+      + '<h3>โปรแกรมช่วยในเครื่องนี้</h3><ul class="helpers">' + has(a.sandbox, 'Sandbox สำหรับคำสั่ง', WHY_NO_SANDBOX(o.state().platform) + ' AI จึงถามก่อนรันคำสั่งแทบทุกคำสั่ง') + has(a.poppler, 'Poppler', 'ภาษาไทยใน PDF บางไฟล์อ่านไม่ครบ ติดตั้ง Poppler (บน Linux ชื่อ poppler-utils)')
       + has(a.office, 'LibreOffice', 'เปิดไฟล์ .doc .xls .ppt .odt .rtf และบันทึกเป็น Word ไม่ได้ (.docx .xlsx .pptx อ่านได้ปกติ)') 
       + has(a.browser, 'เบราว์เซอร์สำหรับทดสอบหน้าเว็บ', 'ดาวน์โหลดเองเมื่อ AI ใช้ครั้งแรก (ราว 120 MB) <button type="button" class="link" data-browser>ดาวน์โหลดตอนนี้</button>') + has(a.keyring, 'Keyring ของเดสก์ท็อป', 'คีย์ API เก็บเป็นข้อความธรรมดาที่อ่านได้เฉพาะบัญชีของคุณ') + '</ul>'
       + `<h3>ปุ่มลัด</h3><table>${SHORTCUTS.map(([key, text]) => `<tr><td><kbd>${key}</kbd></td><td>${text}</td></tr>`).join('')}</table>`);

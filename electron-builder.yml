@@ -1,0 +1,51 @@
+appId: io.github.goragodwiriya.kit
+productName: Kit
+copyright: Copyright © 2026 Goragod Wiriya
+asar: false # commands of the AI read the pictures and run what is in bin/
+directories: {output: release, buildResources: packaging}
+electronLanguages: [en-US, th]
+npmRebuild: false
+publish: null
+files:
+  - dist/**
+  - bin/**
+  - browser/**
+  - pictures/**
+  - assets/**
+  - LICENSE
+  - '!**/*.map'
+  - '!**/*.d.{ts,mts,cts}'
+  - '!node_modules/@anthropic-ai/claude-agent-sdk-*/**' # Claude Code is Anthropic's: Kit gets it from them when it starts for the first time
+linux:
+  target: [{target: deb, arch: x64}]
+  icon: assets/icon.png
+  executableName: kit-ai
+  syncDesktopName: true
+  category: Development
+  synopsis: แชตกับ AI และให้ AI ทำงานกับโค้ดในเครื่อง
+  description: Chat with AI models on your own computer, and let them work on the code of your projects. The interface is in Thai.
+  maintainer: Goragod Wiriya <goragodwiriya@users.noreply.github.com>
+  desktop:
+    entry:
+      Name: Kit
+      Comment[th]: แชตกับ AI และให้ AI ทำงานกับโค้ดในเครื่อง
+      Keywords: AI;chat;code;LLM;แชต;โค้ด;
+      StartupWMClass: kit-ai
+deb:
+  artifactName: kit_amd64.deb
+  packageName: kit-ai
+  packageCategory: devel
+  priority: optional
+  depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libsecret-1-0, libasound2 | libasound2t64, libgbm1, bubblewrap, socat]
+  recommends: [poppler-utils, git]
+  fpm:
+    - packaging/kit-folder.nemo_action=/usr/share/nemo/actions/kit-folder.nemo_action
+    - packaging/kit-here.nemo_action=/usr/share/nemo/actions/kit-here.nemo_action
+win:
+  target: [{target: nsis, arch: x64}]
+  icon: assets/icon.png
+nsis:
+  artifactName: Kit-Setup-x64.exe
+  oneClick: true
+  perMachine: false
+  include: packaging/installer.nsh

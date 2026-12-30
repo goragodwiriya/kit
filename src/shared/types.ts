@@ -217,6 +217,14 @@ export interface About {
   keyring: boolean;
 }
 
+/** Claude Code, which is downloaded when Kit starts for the first time */
+export interface Engine {
+  ready: boolean;
+  /** How much of it is here, 0 to 1 */
+  part: number;
+  error: string;
+}
+
 export interface Backup {
   folder: string;
   /** Day of the latest copy as 2026-12-30, or '' */
@@ -267,6 +275,8 @@ export interface State {
   /** Whether commands can run in a sandbox here */
   sandbox: boolean;
   backup: Backup;
+  engine: Engine;
+  platform: string;
 }
 
 /** In a folder of a project */
@@ -308,6 +318,7 @@ export type News =
   /** usd: what this answer has cost so far */
   | {type: 'spent'; id: string; turn: string; usd: number; spent: Record<string, Spent>}
   | {type: 'backup'; backup: Backup}
+  | {type: 'engine'; engine: Engine}
   | {type: 'terminal'; project: string; data: string}
   | {type: 'terminalEnd'; project: string};
 
@@ -370,6 +381,8 @@ export interface Actions {
   makeBackup: [null, Backup];
   /** Asks for a copy and starts Kit again with it; null when the person changed their mind */
   restoreBackup: [null, null];
+  /** Tries again to download Claude Code */
+  getEngine: [null, null];
   /** Downloads the browser for tests now */
   getBrowser: [null, null];
   /** Models that make pictures */

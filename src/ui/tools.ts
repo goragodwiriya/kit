@@ -112,7 +112,7 @@ export class Tools {
     this.tool = tool;
     const file = tool === 'files' ? this.files.get(project) : undefined;
     $('tools').hidden = false;
-    $('tools_name').textContent = project.split('/').pop()!;
+    $('tools_name').textContent = project.split(/[\\/]/).pop()!;
     $('tools').querySelectorAll('header [data-tool]').forEach(b => b.setAttribute('aria-pressed', String((b as HTMLElement).dataset.tool === tool)));
     $('tool_files').hidden = tool !== 'files' || !!file;
     $('tool_edit').hidden = !file;

@@ -26,14 +26,16 @@ const MAX_COMMAND = 4000;
 /** Files that hold passwords and keys, as rules of Claude Code and as they appear in a command */
 export const SECRET_FILES = ['**/settings/database.php', '**/settings/config.php', '**/.env', '**/.env.*', '**/.vscode/sftp.json', '**/.claude/.credentials.json'];
 /** Logins and keys of the person's own programs, out of reach as well */
-export const PRIVATE_FILES = ['~/.ssh/**', '~/.gnupg/**', '~/.pgpass', '~/.my.cnf', '~/.claude.json', '~/.claude/.credentials.json', '~/.git-credentials', '~/.aws/**', '~/.config/gh/**', '~/.config/google-chrome/**', '~/.config/chromium/**', '~/.config/filezilla/**', '~/.mozilla/**', '~/.thunderbird/**', '~/.local/share/keyrings/**', '~/.docker/config.json'];
-const SECRET_IN_COMMAND = /settings\/(database|config)\.php|settings\/\S*[*?[]|\bcd\s+\S*settings\b|(^|[\s/'"=<])\.env(\.|\b)|sftp\.json|\.credentials\.json|\.claude\.json|\.ssh\b|\.pgpass|\.my\.cnf/;
+export const PRIVATE_FILES = ['~/.ssh/**', '~/.gnupg/**', '~/.pgpass', '~/.my.cnf', '~/.claude.json', '~/.claude/.credentials.json', '~/.git-credentials', '~/.aws/**', '~/.config/gh/**', '~/.config/google-chrome/**', '~/.config/chromium/**', '~/.config/filezilla/**', '~/.mozilla/**', '~/.thunderbird/**', '~/.local/share/keyrings/**', '~/.docker/config.json',
+  ...(process.platform !== 'win32' ? [] : ['Local/Google/Chrome', 'Local/Microsoft/Edge', 'Local/Microsoft/Credentials', 'Roaming/Microsoft/Credentials', 'Roaming/Mozilla', 'Roaming/Thunderbird', 'Roaming/gnupg', 'Roaming/GitHub CLI', 'Roaming/FileZilla'].map(f => `~/AppData/${f}/**`))];
+const SECRET_IN_COMMAND = /settings[\\/](database|config)\.php|settings\/\S*[*?[]|\bcd\s+\S*settings\b|(^|[\s/'"=<])\.env(\.|\b)|sftp\.json|\.credentials\.json|\.claude\.json|\.ssh\b|\.pgpass|\.my\.cnf/;
 
 /** Work that is lost for good, or leaves this computer: asked about also where commands need no approval */
 const LOSES = [
   /\bgit(\s+-[cC]\s+\S+|\s+--?[\w-]+(=\S+)?)*\s+(push|clean|rebase|restore|filter-branch|reset\b[^|;&\n]*--(hard|merge|keep)|checkout\b[^|;&\n]*\s(--|-f|--force|\.)(\s|$)|switch\b[^|;&\n]*\s(-f|--force|--discard-changes)\b|branch\b[^|;&\n]*\s(-D|--delete)\b|stash\s+(drop|clear))/,
   /\bfind\b[^;&\n]*\s-(delete\b|exec(dir)?\s+rm\b)/,
-  /\bxargs\b[^;&|\n]*\brm\b/
+  /\bxargs\b[^;&|\n]*\brm\b/,
+  /\b(remove-item|ri|rmdir|rd|del|erase)\b[^|;&\n]*\s[-/](r|s)/i // PowerShell and cmd
 ];
 const REMOVES_FOLDER = /\brm\s+([^|;&\n]*\s)?(-\w*[rR]\w*|--recursive)(?=\s|$)[^|;&\n]*/g;
 const onlyTemporary = (rm: string): boolean => {
@@ -111,6 +113,8 @@ export function plannedDiff(tool: string, input: Input, structuredPatch: typeof 
 
 /** What the window calls Kit's own tools */
 export const OWN_NAMES: Record<string, string> = {web_search: 'WebSearch', read_document: 'Read', stock_pictures: 'StockPictures', create_picture: 'CreatePicture'};
+/** PowerShell: on Windows without Git Bash */
+export const SHELLS = new Set(['Bash', 'PowerShell']);
 const LOOK = new Set(['Read', 'Grep', 'Glob', 'LS', 'WebFetch', 'ToolSearch']);
 const EDIT = new Set(['Edit', 'Write', 'NotebookEdit']);
 
@@ -124,7 +128,7 @@ export function describe(tool: string, given: unknown, cwd: string): Part & {kin
   const part: ReturnType<typeof describe> = {type: 'tool', tool, kind: LOOK.has(tool) ? 'look' : EDIT.has(tool) ? 'edit' : 'other', about: ''};
   const whole = input.file_path ?? input.notebook_path;
   if (whole) part.file = text(whole, 1000);
-  if (tool === 'Bash') {
+  if (SHELLS.has(tool)) {
     part.kind = 'run';
     part.about = text(input.description || input.command, MAX_ABOUT);
     part.command = text(input.command, MAX_COMMAND);

@@ -23,6 +23,12 @@ const TALK: Mode[] = ['read', 'chat'];
 const WORK: Mode[] = ['acceptEdits', 'default', 'plan'];
 const IDEAS = ['อธิบายว่าโค้ดนี้ทำอะไร:', 'หาบั๊กในโค้ดนี้:', 'เขียนหน้าเว็บที่', 'ช่วยเรียบเรียงข้อความนี้:'];
 const WORK_IDEAS = ['อธิบายโครงสร้างของโปรเจ็คนี้', 'ตรวจการแก้ไขที่ยังไม่ได้ commit', 'หาและแก้บั๊กนี้:', 'เพิ่มความสามารถนี้:'];
+const drawEngine = (): void => {
+  const {ready, part, error} = state.engine;
+  $('engine').hidden = ready;
+  $('engine').innerHTML = error ? `<span>${esc(error)}</span><button type="button" class="btn">ลองใหม่</button>`
+    : `<span>กำลังดาวน์โหลดส่วนที่ใช้ทำงาน (Claude Code ของ Anthropic) ครั้งแรกครั้งเดียว ${Math.round(part * 100)}%</span><progress value="${part}"></progress>`;
+};
 /** Claude Code knows it as a command: the chat becomes a summary */
 const COMPACT = '/compact';
 const REVIEW = 'ให้ reviewer ตรวจงานที่ทำในแชตนี้ด้วยสายตาใหม่ แล้วแก้ข้อที่เป็นปัญหาจริง';
@@ -62,13 +68,13 @@ const scroller = $('scroll');
 const modeSelect = $<HTMLSelectElement>('mode');
 
 const projectOf = (path: string): Project | undefined => state.projects.find(p => p.path === path);
-const nameOf = (path: string): string => projectOf(path)?.name || path.split('/').pop()!;
+const nameOf = (path: string): string => projectOf(path)?.name || path.split(/[\\/]/).pop()!;
 const modelName = (id: string): string => {
   const known = models.find(m => m.id === id);
   return known ? partsOf(known)[1] : id.split('/').pop()!.replace(/^.*::/, '');
 };
 /** From the folder of the project, '' when the file is not in it */
-const fromProject = (file: string): string => (now.project && file.startsWith(now.project + '/') ? file.slice(now.project.length + 1) : '');
+const fromProject = (file: string): string => (now.project && file.startsWith(now.project) && /[\\/]/.test(file[now.project.length]) ? file.slice(now.project.length + 1).replaceAll('\\', '/') : '');
 const textOf = (m: Message): string => m.text ?? (m.parts || []).filter(p => p.type === 'text').map(p => p.text).join('\n\n');
 
 // ---- The list -----------------------------------------------------------------
@@ -411,6 +417,9 @@ kit.listen((news: News) => {
   if (news.type === 'backup') {
     state.backup = news.backup;
     drawFoot();
+  } else if (news.type === 'engine') {
+    state.engine = news.engine;
+    drawEngine();
   } else if (news.type === 'chat') {
     listed(news.chat);
   } else if (news.type === 'spent') {
@@ -755,6 +764,7 @@ const listen = (): void => {
   $('settings').onclick = () => settings();
   $('month').onclick = () => settings('costs');
   $('late').onclick = () => settings('backup');
+  $('engine').onclick = e => (e.target as Element).closest('button') && run(call('getEngine', null));
   $('save_chat').onclick = () => run(saveFile(state.chats.find(c => c.id === now.id)?.title || 'แชต', now.messages));
   $('open_code').onclick = () => run(call('openPath', {path: now.project, how: 'code'}));
   $('open_folder').onclick = () => run(call('openPath', {path: now.project, how: 'folder'}));
@@ -937,6 +947,7 @@ const remove = async (chat: ChatRow): Promise<void> => {
 state = await call('state', null);
 listen();
 blank();
+drawEngine();
 drawWelcome();
 await loadModels().catch(e => toast(e.message, 'error'));
 drawWelcome();

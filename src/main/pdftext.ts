@@ -2,7 +2,7 @@
 import {spawn} from 'node:child_process';
 
 export const pdfText = (data: Uint8Array, PATH: string): Promise<string[] | null> => new Promise(done => {
-  const child = spawn('pdftotext', ['-q', '-layout', '-enc', 'UTF-8', '-', '-'], {env: {PATH}, timeout: 60000, stdio: ['pipe', 'pipe', 'ignore']});
+  const child = spawn('pdftotext', ['-q', '-layout', '-enc', 'UTF-8', '-', '-'], {env: {...process.env, PATH}, timeout: 60000, stdio: ['pipe', 'pipe', 'ignore']});
   const out: Buffer[] = [];
   child.stdout.on('data', d => out.push(d));
   child.on('error', () => done(null));

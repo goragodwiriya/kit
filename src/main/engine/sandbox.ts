@@ -27,6 +27,7 @@ const GHOSTS = ['.bash_profile', '.bashrc', '.claude', '.gitconfig', '.gitmodule
 
 /** Whether commands can run in it here. Without it every command is asked about */
 export function sandboxWorks(): boolean {
+  if (process.platform !== 'linux') return false;
   try {
     execFileSync('bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--unshare-net', '--unshare-pid', 'true'], {stdio: 'ignore', timeout: 5000});
     execFileSync('socat', ['-V'], {stdio: 'ignore', timeout: 5000});

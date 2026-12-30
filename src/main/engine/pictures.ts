@@ -12,6 +12,8 @@ const MAX_SIZE = 15_000_000;
 const EXTENSION = '\\.(?:png|jpe?g|gif|webp|svg)';
 /** Paths of pictures in the text of a command or its output */
 const IN_TEXT = new RegExp(`"([^"\\n]+${EXTENSION})"|'([^'\\n]+${EXTENSION})'|([^\\s"'\`()<>|;,=\\[\\]]+${EXTENSION})(?![\\w/])`, 'gi');
+/** The lines of kit-look: a project folder may have spaces in its name */
+const AS_LINE = new RegExp(`^(?:Screenshot: | {12})((?:/|[A-Z]:[\\\\/]).+${EXTENSION})\\r?$`, 'gim');
 const IN_MARKDOWN = new RegExp(`!\\[([^\\]\\n]*)\\]\\(\\s*<?((?:file://)?[^)\\n>]+?${EXTENSION})>?(?:\\s+"[^"\\n]*")?\\s*\\)`, 'gi');
 
 /** Keeps a file for a chat under a name that comes from what is in it */
@@ -37,7 +39,11 @@ export const keepPicture = (home: string, file: string, since = 0): string | nul
   }
 };
 
-export const picturesIn = (text: string, folder: string): string[] => [...new Set([...text.matchAll(IN_TEXT)].map(m => path.resolve(folder, (m[1] ?? m[2] ?? m[3]).replace(/^~(?=\/)/, os.homedir()))))];
+export const picturesIn = (text: string, folder: string): string[] => {
+  const lines = [...text.matchAll(AS_LINE)].map(m => m[1]);
+  const others = [...text.replace(AS_LINE, '').matchAll(IN_TEXT)].map(m => (m[1] ?? m[2] ?? m[3]).replace(/^~(?=\/)/, os.homedir()));
+  return [...new Set([...lines, ...others].map(file => path.resolve(folder, file)))];
+};
 
 /** Pictures of this computer that an answer shows, as copies that the window can open. keep gives the name of the copy, or null */
 export const withPictures = (text: string, keep: (file: string) => string | null): string => text.replace(IN_MARKDOWN, (all, title: string, at: string) => {

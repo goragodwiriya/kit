@@ -4,13 +4,14 @@ import path from 'node:path';
 import {execFile, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {promisify} from 'node:util';
-import {BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, protocol, safeStorage, shell} from 'electron';
+import {BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, net, protocol, safeStorage, shell} from 'electron';
 import {query} from '@anthropic-ai/claude-agent-sdk';
 import {structuredPatch} from 'diff';
 import type {About, Action, Actions, Attachment, News, State} from '../shared/types.ts';
 import {Backups} from './backup.ts';
 import {Browser} from './browser.ts';
-import {MAX_PICTURES, convert, hasOffice, isDocument, pictureType, readDocument, readText} from './documents.ts';
+import {ClaudeCode} from './claude.ts';
+import {MAX_PICTURES, convert, hasOffice, isDocument, onPath, pictureType, readDocument, readText} from './documents.ts';
 import {DRAWERS, draw} from './drawing.ts';
 import {Chats} from './engine/chats.ts';
 import {keepFile, sweepFiles} from './engine/pictures.ts';
@@ -39,12 +40,14 @@ const PREVIEW_CSP = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval
 /** What is made into a PDF: nothing in it runs or loads */
 const PRINT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
 
+const WINDOWS = process.platform === 'win32';
 const root = app.getAppPath();
 const home = process.env.KIT_HOME || app.getPath('userData');
 app.setPath('userData', home);
 fs.mkdirSync(home, {recursive: true, mode: 0o700});
 protocol.registerSchemesAsPrivileged([{scheme: 'app', privileges: {standard: true, secure: true, supportFetchAPI: true}}, {scheme: 'preview', privileges: {standard: true, secure: true}}]);
 if (!app.requestSingleInstanceLock()) app.exit();
+if (WINDOWS) app.setAppUserModelId('io.github.goragodwiriya.kit'); // as in electron-builder.yml: notifications need it
 
 let window: BrowserWindow | null = null;
 const previews = new Map<string, string>();
@@ -60,6 +63,10 @@ const folderOf = (args: string[]): string => {
 
 /** PATH as in the person's terminal: started from the desktop, a program does not have nvm or ~/.local/bin in it */
 const shellPath = async (): Promise<string> => {
+  if (WINDOWS) { // LibreOffice does not put itself there
+    const office = path.join(process.env.ProgramFiles || 'C:\\Program Files', 'LibreOffice\\program');
+    return [process.env.PATH, fs.existsSync(office) ? office : ''].filter(Boolean).join(path.delimiter);
+  }
   try {
     const {stdout} = await promisify(execFile)(process.env.SHELL || '/bin/bash', ['-ilc', 'printf "\\n<<%s>>" "$PATH"'], {timeout: 5000});
     return /<<(.+)>>/.exec(stdout)?.[1] || process.env.PATH!;
@@ -85,6 +92,7 @@ const start = async (): Promise<void> => {
   await relay.start();
   const PATH = await shellPath();
   const browser = new Browser(root);
+  const engine = new ClaudeCode({home, root, source: JSON.parse(fs.readFileSync(path.join(root, 'dist/claude.json'), 'utf8')), tell: state => tell({type: 'engine', engine: state}), fetch: (url, o) => net.fetch(url as string, o)});
   const chats = new Chats({
     home, store, relay, servers, query, structuredPatch, tell: news => tell(news), path: PATH,
     about: id => ({window: 128000, images: true, tools: true, ...providers.model(id)}),
@@ -104,7 +112,7 @@ const start = async (): Promise<void> => {
         return draw(wanted, {url, headers, model, spent});
       };
     },
-    root, browser: () => browser.ready()
+    root, browser: () => browser.ready(), claude: {ready: () => engine.ready(), file: () => engine.file}
   });
   const workspace = new Workspace(PATH);
   const terminals = new Terminals({PATH: path.join(root, 'bin') + path.delimiter + PATH, tell: news => tell(news)});
@@ -263,7 +271,7 @@ const start = async (): Promise<void> => {
     const instructions = path.join(app.getPath('home'), '.claude', 'CLAUDE.md');
     return {
       version: app.getVersion(), home, instructions: fs.existsSync(instructions) ? instructions : '', sandbox: chats.sandbox, office: hasOffice(PATH), browser: browser.there,
-      poppler: PATH.split(path.delimiter).some(p => fs.existsSync(path.join(p, 'pdftotext'))), keyring: await safeStorage.isAsyncEncryptionAvailable()
+      poppler: onPath('pdftotext', PATH), keyring: await safeStorage.isAsyncEncryptionAvailable()
     };
   };
   const projectAt = (folder: string): string => {
@@ -277,7 +285,7 @@ const start = async (): Promise<void> => {
   };
 
   const actions: {[A in Action]: (body: Actions[A][0]) => Actions[A][1] | Promise<Actions[A][1]>} = {
-    state: (): State => ({ready: providers.ready(store.settings().model), settings: store.settings(), projects: chats.projects.list(), chats: chats.list(), spent: store.spent(), sandbox: chats.sandbox, backup: backups.state}),
+    state: (): State => ({ready: providers.ready(store.settings().model), settings: store.settings(), projects: chats.projects.list(), chats: chats.list(), spent: store.spent(), sandbox: chats.sandbox, backup: backups.state, engine: engine.state, platform: process.platform}),
     open: ({id}) => chats.open(id),
     send: body => {
       ready(body.model);
@@ -356,6 +364,7 @@ const start = async (): Promise<void> => {
       app.quit();
       return null;
     },
+    getEngine: async () => (await engine.ready(), null),
     getBrowser: async () => (await browser.ready(), null),
     drawers: () => DRAWERS,
     savePicture: async ({name, title}) => {
@@ -377,6 +386,10 @@ const start = async (): Promise<void> => {
       if (how === 'folder') {
         void shell.openPath(folder);
       } else {
+        if (WINDOWS && onPath('code.cmd', chats.o.path!)) { // a program can only start real programs there
+          void shell.openExternal('vscode://file/' + encodeURI(wanted.replaceAll('\\', '/')));
+          return null;
+        }
         spawn('code', folder === wanted ? [wanted] : ['-g', wanted], {env: {...process.env, PATH: chats.o.path}, stdio: 'ignore', detached: true})
           .on('error', () => shell.openPath(folder)).unref();
       }
@@ -423,6 +436,7 @@ const start = async (): Promise<void> => {
   asked = folderOf(process.argv);
   open();
 
+  void engine.ready().catch(() => {}); // the window tells it
   backups.start();
   const sweeping = setTimeout(() => sweepFiles(home, store.files()), 10000);
 

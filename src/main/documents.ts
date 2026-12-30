@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFile} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
 import {promisify} from 'node:util';
 import {Zip, all, child, nodes, parse, relations, value, walk, type Node} from './zip.ts';
 
@@ -465,14 +466,15 @@ const readPowerPoint = (zip: Zip): Document => {
 };
 
 // ---- All of them ------------------------------------------------------------
-export const hasOffice = (PATH: string): boolean => PATH.split(path.delimiter).some(p => fs.existsSync(path.join(p, 'soffice')));
+export const onPath = (program: string, PATH: string): boolean => PATH.split(path.delimiter).some(p => ['', ...(process.platform === 'win32' ? ['.exe', '.com'] : [])].some(end => fs.existsSync(path.join(p, program + end))));
+export const hasOffice = (PATH: string): boolean => onPath('soffice', PATH);
 
 /** Lets LibreOffice make another kind of a file. It starts anew, beside one that the person has open */
 export const convert = async (data: Buffer | string, from: string, to: string, PATH: string, more: string[] = []): Promise<Buffer> => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-office-'));
   try {
     fs.writeFileSync(path.join(folder, `file.${from}`), data, {mode: 0o600});
-    await promisify(execFile)('soffice', [`-env:UserInstallation=file://${folder}/profile`, '--headless', '--norestore', ...more, '--convert-to', to, '--outdir', path.join(folder, 'out'), path.join(folder, `file.${from}`)],
+    await promisify(execFile)('soffice', [`-env:UserInstallation=${pathToFileURL(path.join(folder, 'profile')).href}`, '--headless', '--norestore', ...more, '--convert-to', to, '--outdir', path.join(folder, 'out'), path.join(folder, `file.${from}`)],
       {env: {...process.env, PATH}, timeout: 120000});
     return fs.readFileSync(path.join(folder, 'out', `file.${to.split(':')[0]}`));
   } finally {

@@ -6,7 +6,8 @@ import type {FolderLook, Mode, Project} from '../../shared/types.ts';
 import type {Store} from '../store.ts';
 
 const MODES: Mode[] = ['default', 'acceptEdits', 'plan'];
-const SYSTEM = /^\/(bin|boot|dev|etc|lib\w*|proc|root|run|sbin|snap|sys|usr|var(?!\/www\/))(\/|$)/;
+const WINDOWS = process.platform === 'win32';
+const SYSTEM = WINDOWS ? /^[a-z]:\\(windows|program files|programdata|\$recycle\.bin|recovery)[^\\]*(\\|$)|^\\\\\.|\\appdata(\\|$)/i : /^\/(bin|boot|dev|etc|lib\w*|proc|root|run|sbin|snap|sys|usr|var(?!\/www\/))(\/|$)/;
 
 /** An error whose text is meant for the person */
 export class Refused extends Error {}
@@ -14,7 +15,7 @@ export class Refused extends Error {}
 /** Whether a file or folder is in a folder, or is that folder */
 export const within = (folder: string, file: string): boolean => {
   const way = path.relative(folder, file);
-  return way !== '..' && !way.startsWith('../') && !path.isAbsolute(way);
+  return way !== '..' && !way.startsWith('..' + path.sep) && !path.isAbsolute(way);
 };
 
 const isFolder = (p: string): boolean => {
@@ -29,11 +30,11 @@ const isFolder = (p: string): boolean => {
 export const resolve = (given: string): string => {
   let there = path.resolve(given);
   const missing: string[] = [];
-  while (!fs.existsSync(there)) {
+  while (!fs.existsSync(there) && there !== path.dirname(there)) {
     missing.unshift(path.basename(there));
     there = path.dirname(there);
   }
-  return path.join(fs.realpathSync(there), ...missing);
+  return path.join(fs.existsSync(there) ? fs.realpathSync.native(there) : there, ...missing);
 };
 
 /** What the person should know about a folder */
@@ -73,9 +74,9 @@ export class Projects {
   /** Why the engine must not work in this folder, '' when it may */
   refusal(folder: string): string {
     const home = os.homedir();
-    if (folder.split('/').filter(Boolean).length < 2 || SYSTEM.test(folder)) return 'โฟลเดอร์นี้เป็นของระบบ เลือกโฟลเดอร์อื่น';
+    if (folder.split(path.sep).filter(Boolean).length < 2 || SYSTEM.test(folder)) return 'โฟลเดอร์นี้เป็นของระบบ เลือกโฟลเดอร์อื่น';
     if (within(folder, home)) return 'เลือกโฟลเดอร์ที่อยู่ในโฟลเดอร์ส่วนตัว ไม่ใช่ทั้งก้อน';
-    if (folder.split('/').some(name => name.startsWith('.')) || within(this.home, folder) || within(folder, this.home)) {
+    if (folder.split(path.sep).some(name => name.startsWith('.')) || within(this.home, folder) || within(folder, this.home)) {
       return 'โฟลเดอร์ซ่อนเก็บค่าตั้งและรหัสผ่าน เลือกโฟลเดอร์อื่น';
     }
     if (!isFolder(folder)) return 'ไม่มีโฟลเดอร์นี้';
