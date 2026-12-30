@@ -158,7 +158,7 @@ test('the request for a picture, and what it costs when it fails', async () => {
 test('in the sandbox the AI looks at a page and runs browser tests, in a project without anything installed', async () => {
   const site = http.createServer((request, response) => {
     if (request.url === '/broken.js') return void response.writeHead(404).end();
-    response.writeHead(200, {'content-type': 'text/html; charset=utf-8'}).end('<title>ร้าน</title><h1>สวัสดี</h1><button onclick="this.textContent = 1 + Number(this.textContent)">1</button><script src="broken.js"></script><script>nothing()</script>');
+    response.writeHead(200, {'content-type': 'text/html; charset=utf-8'}).end(request.url === '/long.html' ? '<body style="margin:0;height:3000px">long' : '<title>ร้าน</title><h1>สวัสดี</h1><button onclick="this.textContent = 1 + Number(this.textContent)">1</button><script src="broken.js"></script><script>nothing()</script>');
   });
   await new Promise<void>(resolve => site.listen(0, '127.0.0.1', resolve));
   const url = `http://localhost:${(site.address() as AddressInfo).port}/`;
@@ -174,18 +174,20 @@ test('wrong on purpose', async ({page}) => { await page.goto('.'); await expect(
     const {parts, asks, done} = await talk({project: folder, say: steps(
       [{tool: 'Bash', input: {command: 'kit-look . --click button', description: 'look'}}],
       [{tool: 'Bash', input: {command: 'kit-e2e', description: 'test'}}],
+      [{tool: 'Bash', input: {command: 'kit-look long.html --whole --phone', description: 'whole page'}}],
       [{tool: 'Bash', input: {command: 'python3 -m http.server 8931 --bind 127.0.0.1 >/dev/null 2>&1 & sleep 1; kit-look http://localhost:8931/own.html; kill %1', description: 'own server'}}]
     )});
     assert.equal(done.error, '');
-    const [look, e2e, own] = parts.map(p => p.out || '');
+    const [look, e2e, whole, own] = parts.map(p => p.out || '');
     assert.equal(asks.length, 0, JSON.stringify(asks));
     assert.match(look, /HTTP 200\) ร้าน[\s\S]+HTTP 404: .+broken\.js[\s\S]+nothing is not defined[\s\S]+button "2"/);
     assert.equal(parts[0].pictures?.length, 1, look);
     assert.match(e2e, /PASS counts[\s\S]+FAIL wrong on purpose[\s\S]+1 passed, 1 failed/);
     assert.equal(parts[1].pictures?.length, 2, e2e);
+    assert.equal(parts[2].pictures?.length, 3, whole);
     assert.match(own, /served inside/);
-    assert.equal(made, 3);
-    fs.rmSync(path.dirname(parts[0].pictures![0].file!), {recursive: true, force: true});
+    assert.equal(made, 4);
+    for (const p of [parts[0], parts[1]]) fs.rmSync(p.pictures![0].file!.split('/').slice(0, 4).join('/'), {recursive: true, force: true});
 
     set.browser = async () => {
       throw new Error('The browser could not be downloaded: offline');

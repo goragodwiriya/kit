@@ -57,7 +57,7 @@ ${ABOUT_DATA}`;
 const DOCUMENTS_PROMPT = `
 PDF, Word, Excel and PowerPoint files are opened with ${READ_DOCUMENT}, not with Read or a command.`;
 const BROWSER_PROMPT = `
-\`kit-look <address>\` opens a page in a browser and prints its content, script errors, failed requests and the path of a screenshot (--phone, --whole, --click <selector>, --wait <selector>). \`kit-e2e\` runs the Playwright tests in e2e/*.spec.js of the project. Both are ready to use, also in the sandbox: install nothing, and put no Playwright into the project. Look at a page after you changed it. Write tests when the user wants them or the project has them; page.goto('.') opens the website of the project. It works with the user's real data: ask before a test changes or deletes what was there.`;
+\`kit-look <address>\` opens a page in a browser and prints its content, script errors, failed requests and the path of a screenshot (--phone, --whole for the whole page in readable pieces, --click <selector>, --wait <selector>). \`kit-e2e\` runs the Playwright tests in e2e/*.spec.js of the project. Both are ready to use, also in the sandbox: install nothing, and put no Playwright into the project. \`kit-look .\` opens the website of the project. Look at a page after you changed it. Write tests when the user wants them or the project has them; page.goto('.') opens the website of the project. It works with the user's real data: ask before a test changes or deletes what was there.`;
 const REVIEWER = {
   description: 'Looks at finished work with fresh eyes and finds what is really wrong. Give it the task as the user wrote it, and the names of all files that changed.',
   tools: ['Read', 'Glob', 'Grep', 'Bash'],
