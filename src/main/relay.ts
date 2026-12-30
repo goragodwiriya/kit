@@ -9,6 +9,7 @@ import {randomBytes} from 'node:crypto';
 import type {AddressInfo} from 'node:net';
 import type {Api} from '../shared/types.ts';
 import {events, fromChat, plain, problem, toChat, together, withoutTools, type Signatures} from './translate.ts';
+import {tr} from '../shared/words.ts';
 
 const PATHS = new Set(['/v1/messages', '/v1/messages/count_tokens']);
 /** Of a request; the rest is about the connection or would tell who is asking */
@@ -69,6 +70,8 @@ const SHORT = 8000;
 
 /** Asking again would not help: this is told to the person */
 class Hopeless extends Error {}
+/** Before the words of Kit itself, so that they are known among those of a provider. Claude Code takes out signs that nobody sees */
+export const OWN = 'Kit: ';
 
 /** Whether a request to it costs money, as far as anybody knows */
 export const costs = ({told, price}: Route): boolean => (price ? price.input + price.output > 0 : told);
@@ -93,7 +96,7 @@ export class Relay {
     this.server = http.createServer((request, response) => {
       this.handle(request, response).catch(e => {
         if (response.headersSent) response.destroy();
-        else fail(response, e instanceof Hopeless ? 400 : 502, e instanceof Error ? e.message : String(e));
+        else fail(response, e instanceof Hopeless ? 400 : 502, OWN + (e instanceof Error ? e.message : String(e)));
       });
     });
   }
@@ -150,7 +153,7 @@ export class Relay {
       return fail(response, 400, (e as Error).message);
     }
     const no = costs(route) && this.o.refuse?.();
-    if (no) return fail(response, 400, no);
+    if (no) return fail(response, 400, OWN + no);
     if (!route.native && url.pathname !== '/v1/messages') {
       return fail(response, 404, 'Not found'); // Claude Code makes its own guess then
     }
@@ -202,7 +205,7 @@ export class Relay {
       }
       const text = JSON.stringify(send);
       const fits = await route.limit?.();
-      if (fits && text.length / 4 > fits) throw new Hopeless(`${route.name} ตั้งให้โมเดลอ่านได้ครั้งละ ${fits.toLocaleString('en')} โทเค็น แต่ข้อความนี้ยาวราว ${Math.round(text.length / 4).toLocaleString('en')} ตั้งค่า OLLAMA_CONTEXT_LENGTH ให้มากขึ้นแล้วเปิด ${route.name} ใหม่ หรือใช้โมเดลอื่น`);
+      if (fits && text.length / 4 > fits) throw new Hopeless(tr(`${route.name} ตั้งให้โมเดลอ่านได้ครั้งละ ${fits.toLocaleString('en')} โทเค็น แต่ข้อความนี้ยาวราว ${Math.round(text.length / 4).toLocaleString('en')} ตั้งค่า OLLAMA_CONTEXT_LENGTH ให้มากขึ้นแล้วเปิด ${route.name} ใหม่ หรือใช้โมเดลอื่น`, `${route.name} lets the model read ${fits.toLocaleString('en')} tokens at a time, but this message has about ${Math.round(text.length / 4).toLocaleString('en')}. Set OLLAMA_CONTEXT_LENGTH higher and start ${route.name} again, or use another model`));
       const answer = await fetch(route.url + (route.api === 'chat' ? '/chat/completions' : url.pathname + (route.native ? url.search : '')), {
         method: 'POST',
         headers: {
@@ -214,7 +217,7 @@ export class Relay {
       }).catch(e => {
         if (signal.aborted) throw e;
         const {code} = (e as {cause?: {code?: string}}).cause || {};
-        throw new Error(`ต่อ ${route.name} ไม่ได้${code ? ` (${code})` : ''}`);
+        throw new Error(tr(`ต่อ ${route.name} ไม่ได้${code ? ` (${code})` : ''}`, `Could not reach ${route.name}${code ? ` (${code})` : ''}`));
       });
       if (answer.ok) return {answer, size: text.length};
       const said = await answer.text();
@@ -222,7 +225,7 @@ export class Relay {
         body = {...body, max_tokens: SHORT};
         continue;
       }
-      if (answer.status === 402) throw new Hopeless(`เครดิตของ ${route.name} ไม่พอสำหรับโมเดลนี้ เติมเครดิต เลือกโมเดลที่ถูกกว่า หรือรอให้แชตอื่นที่ทำงานอยู่เสร็จก่อน`);
+      if (answer.status === 402) throw new Hopeless(tr(`เครดิตของ ${route.name} ไม่พอสำหรับโมเดลนี้ เติมเครดิต เลือกโมเดลที่ถูกกว่า หรือรอให้แชตอื่นที่ทำงานอยู่เสร็จก่อน`, `The credit at ${route.name} is not enough for this model. Add credit, choose a cheaper model, or wait until the other chats are done`));
       const lacking = tries > 3 || ![400, 404, 422, 500].includes(answer.status) ? null : missing(said, route, has, send);
       if (!lacking) {
         const after = answer.headers.get('retry-after');

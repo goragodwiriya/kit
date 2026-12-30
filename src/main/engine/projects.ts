@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type {FolderLook, Mode, Project} from '../../shared/types.ts';
 import type {Store} from '../store.ts';
+import {tr} from '../../shared/words.ts';
 
 const MODES: Mode[] = ['default', 'acceptEdits', 'plan'];
 const WINDOWS = process.platform === 'win32';
@@ -74,16 +75,16 @@ export class Projects {
   /** Why the engine must not work in this folder, '' when it may */
   refusal(folder: string): string {
     const home = os.homedir();
-    if (folder.split(path.sep).filter(Boolean).length < 2 || SYSTEM.test(folder)) return 'โฟลเดอร์นี้เป็นของระบบ เลือกโฟลเดอร์อื่น';
-    if (within(folder, home)) return 'เลือกโฟลเดอร์ที่อยู่ในโฟลเดอร์ส่วนตัว ไม่ใช่ทั้งก้อน';
+    if (folder.split(path.sep).filter(Boolean).length < 2 || SYSTEM.test(folder)) return tr('โฟลเดอร์นี้เป็นของระบบ เลือกโฟลเดอร์อื่น', 'This folder belongs to the system. Choose another one');
+    if (within(folder, home)) return tr('เลือกโฟลเดอร์ที่อยู่ในโฟลเดอร์ส่วนตัว ไม่ใช่ทั้งก้อน', 'Choose a folder inside your home folder, not all of it');
     if (folder.split(path.sep).some(name => name.startsWith('.')) || within(this.home, folder) || within(folder, this.home)) {
-      return 'โฟลเดอร์ซ่อนเก็บค่าตั้งและรหัสผ่าน เลือกโฟลเดอร์อื่น';
+      return tr('โฟลเดอร์ซ่อนเก็บค่าตั้งและรหัสผ่าน เลือกโฟลเดอร์อื่น', 'Hidden folders keep settings and passwords. Choose another one');
     }
-    if (!isFolder(folder)) return 'ไม่มีโฟลเดอร์นี้';
+    if (!isFolder(folder)) return tr('ไม่มีโฟลเดอร์นี้', 'There is no such folder');
     try {
       fs.accessSync(folder, fs.constants.W_OK | fs.constants.X_OK);
     } catch {
-      return 'คุณไม่มีสิทธิ์เขียนในโฟลเดอร์นี้';
+      return tr('คุณไม่มีสิทธิ์เขียนในโฟลเดอร์นี้', 'You may not write in this folder');
     }
     return '';
   }
@@ -94,7 +95,7 @@ export class Projects {
     const folder = known ? known.path : resolve(body.path);
     const url = body.url.trim();
     if (url && !/^https?:\/\/[^\s/"'<>]+[^\s"'<>]*$/i.test(url)) {
-      throw new Refused('ที่อยู่เว็บต้องขึ้นต้นด้วย http:// หรือ https://');
+      throw new Refused(tr('ที่อยู่เว็บต้องขึ้นต้นด้วย http:// หรือ https://', 'The address of the website has to start with http:// or https://'));
     }
     const refusal = known ? '' : this.refusal(folder);
     if (refusal) throw new Refused(refusal);

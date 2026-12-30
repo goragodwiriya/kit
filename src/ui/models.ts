@@ -1,6 +1,7 @@
 /** The list of models, over the button that shows the chosen one: those used often first, then all */
 import type {Model, Provider, Settings} from '../shared/types.ts';
 import {esc, icon} from './dom.ts';
+import {many, tr} from '../shared/words.ts';
 
 export interface PickerOptions {
   button: HTMLButtonElement;
@@ -13,19 +14,19 @@ export interface PickerOptions {
   addProvider: () => void;
 }
 
-const ORDERS = {score: 'เก่งที่สุดก่อน', price: 'ถูกที่สุดก่อน', since: 'ใหม่ที่สุดก่อน', name: 'ตามชื่อ'};
+const ORDERS = {score: tr('เก่งที่สุดก่อน', 'Smartest first'), price: tr('ถูกที่สุดก่อน', 'Cheapest first'), since: tr('ใหม่ที่สุดก่อน', 'Newest first'), name: tr('ตามชื่อ', 'By name')};
 type Order = keyof typeof ORDERS;
 
 export const priceOf = (m: Model): string => {
   const one = (n: number): string => '$' + (n >= 100 ? n.toFixed(0) : n >= 0.1 || n === 0 ? n.toFixed(2) : n.toPrecision(1));
-  return m.input === null || m.output === null ? 'ไม่ทราบราคา' : m.input || m.output ? `${one(m.input)} / ${one(m.output)}` : 'ฟรี';
+  return m.input === null || m.output === null ? tr('ไม่ทราบราคา', 'Price unknown') : m.input || m.output ? `${one(m.input)} / ${one(m.output)}` : tr('ฟรี', 'Free');
 };
 /** "Anthropic: Claude Sonnet 5.6": who made it, and its name */
 export const partsOf = (m: Model): [maker: string, name: string] => {
   const [, maker, name] = /^([^:]{2,40}): (.+)$/.exec(m.name) || [];
   return maker && m.provider === 'openrouter' ? [maker, name] : ['', m.name];
 };
-const size = (n: number): string => (n >= 1e6 ? `${Math.round(n / 1e5) / 10} ล้าน` : n.toLocaleString('en')) + ' โทเค็น';
+const size = (n: number): string => (n >= 1e6 ? tr(`${Math.round(n / 1e5) / 10} ล้าน`, `${Math.round(n / 1e5) / 10} M`) : n.toLocaleString('en')) + ` ${tr('โทเค็น', 'tokens')}`;
 /** An answer is about a fifth of what is sent */
 const cost = (m: Model): number => (m.input === null || m.output === null ? Infinity : m.input + m.output / 5);
 
@@ -43,10 +44,10 @@ export class Picker {
     const {box} = this;
     box.id = 'models';
     box.popover = 'auto';
-    box.innerHTML = `<div class="row"><label class="search">${icon('search')}<input type="search" autofocus placeholder="ค้นหาโมเดล" aria-label="ค้นหาโมเดล"></label>`
-      + `<select aria-label="เรียงตาม">${Object.entries(ORDERS).map(([v, text]) => `<option value="${v}">${text}</option>`).join('')}</select>`
-      + `<button type="button" class="tool" data-do="refresh" title="โหลดรายชื่อใหม่">${icon('refresh')}</button></div><div class="chips"></div><div class="list"></div>`
-      + `<footer><span class="comment">ราคาต่อล้านโทเค็น: ส่งเข้า / ตอบกลับ</span><button type="button" class="btn" data-do="add">${icon('plus')}เพิ่มเจ้าอื่น</button></footer>`;
+    box.innerHTML = `<div class="row"><label class="search">${icon('search')}<input type="search" autofocus placeholder="${tr('ค้นหาโมเดล', 'Find a model')}" aria-label="${tr('ค้นหาโมเดล', 'Find a model')}"></label>`
+      + `<select aria-label="${tr('เรียงตาม', 'Sort by')}">${Object.entries(ORDERS).map(([v, text]) => `<option value="${v}">${text}</option>`).join('')}</select>`
+      + `<button type="button" class="tool" data-do="refresh" title="${tr('โหลดรายชื่อใหม่', 'Load the list again')}">${icon('refresh')}</button></div><div class="chips"></div><div class="list"></div>`
+      + `<footer><span class="comment">${tr('ราคาต่อล้านโทเค็น: ส่งเข้า / ตอบกลับ', 'Price for a million tokens: in / out')}</span><button type="button" class="btn" data-do="add">${tr(`${icon('plus')}เพิ่มเจ้าอื่น`, `${icon('plus')}Add a provider`)}</button></footer>`;
     document.body.append(box);
     this.find = box.querySelector('input')!;
     this.list = box.querySelector('.list')!;
@@ -132,9 +133,9 @@ export class Picker {
   private row(m: Model): string {
     const {model, models} = this.o.settings();
     const [maker, name] = partsOf(m);
-    const about = [maker, size(m.window), m.images ? 'ดูรูปได้' : '', m.tools ? '' : 'คุยอย่างเดียว', m.score ? `คะแนน ${Math.round(m.score)}` : '', m.since && this.order === 'since' ? new Date(m.since).toLocaleDateString('th-TH', {day: 'numeric', month: 'short', year: 'numeric'}) : ''].filter(Boolean).join(' · ');
+    const about = [maker, size(m.window), m.images ? tr('ดูรูปได้', 'Sees pictures') : '', m.tools ? '' : tr('คุยอย่างเดียว', 'Only talks'), m.score ? tr(`คะแนน ${Math.round(m.score)}`, `Score ${Math.round(m.score)}`) : '', m.since && this.order === 'since' ? new Date(m.since).toLocaleDateString('th-TH', {day: 'numeric', month: 'short', year: 'numeric'}) : ''].filter(Boolean).join(' · ');
     const starred = models.includes(m.id);
-    return `<div class="model${m.id === model ? ' is-now' : ''}" data-id="${esc(m.id)}"><button type="button" class="tool star" data-do="star" aria-pressed="${starred}" title="${starred ? 'เอาออกจากที่ใช้ประจำ' : 'เก็บไว้ในที่ใช้ประจำ'}">${icon('star')}</button>`
+    return `<div class="model${m.id === model ? ' is-now' : ''}" data-id="${esc(m.id)}"><button type="button" class="tool star" data-do="star" aria-pressed="${starred}" title="${starred ? tr('เอาออกจากที่ใช้ประจำ', 'Remove from favorites') : tr('เก็บไว้ในที่ใช้ประจำ', 'Add to favorites')}">${icon('star')}</button>`
       + `<button type="button" class="pick" data-do="pick" title="${esc(m.id)}"><b>${esc(name)}</b><small>${esc(about)}</small></button><span class="price">${priceOf(m)}</span></div>`;
   }
 
@@ -145,8 +146,8 @@ export class Picker {
     const words = this.find.value.toLowerCase().split(/\s+/).filter(Boolean);
     const providers = o.providers().filter(p => all.some(m => m.provider === p.id));
     const chip = (what: string, text: string, on: boolean, more = ''): string => `<button type="button" data-do="${what}" aria-pressed="${on}"${more}>${esc(text)}</button>`;
-    this.box.querySelector('.chips')!.innerHTML = chip('images', 'ดูรูปได้', only.has('images')) + chip('free', 'ฟรี', only.has('free'))
-      + (providers.length > 1 ? '<i></i>' + [{id: '', name: 'ทุกเจ้า'}, ...providers].map(p => chip('from', p.name, from === p.id, ` data-from="${esc(p.id)}"`)).join('') : '');
+    this.box.querySelector('.chips')!.innerHTML = chip('images', tr('ดูรูปได้', 'Sees pictures'), only.has('images')) + chip('free', tr('ฟรี', 'Free'), only.has('free'))
+      + (providers.length > 1 ? '<i></i>' + [{id: '', name: tr('ทุกเจ้า', 'All providers')}, ...providers].map(p => chip('from', p.name, from === p.id, ` data-from="${esc(p.id)}"`)).join('') : '');
     const by: Record<Order, (a: Model, b: Model) => number> = {
       score: (a, b) => b.score - a.score || b.since.localeCompare(a.since), price: (a, b) => cost(a) - cost(b) || b.score - a.score, since: (a, b) => b.since.localeCompare(a.since), name: (a, b) => partsOf(a)[1].localeCompare(partsOf(b)[1])
     };
@@ -154,17 +155,17 @@ export class Picker {
     let html = '';
     if (!words.length && !only.size && !from) {
       const often = starred.map(id => all.find(m => m.id === id)).filter(m => m !== undefined);
-      if (often.length) html += `<h3>ใช้ประจำ</h3>${often.map(m => this.row(m)).join('')}`;
+      if (often.length) html += `<h3>${tr('ใช้ประจำ', 'Favorites')}</h3>${often.map(m => this.row(m)).join('')}`;
     }
     for (const p of providers) {
       const own = hits.filter(m => m.provider === p.id);
-      if (own.length) html += `<h3>${esc(p.name)} <small>${own.length} โมเดล${p.local ? ' · อยู่ในเครื่องนี้ ไม่เสียเงิน' : !p.hasKey && !p.own ? ' · ยังไม่ได้ใส่คีย์' : ''}</small></h3>${own.map(m => this.row(m)).join('')}`;
+      if (own.length) html += `<h3>${esc(p.name)} <small>${tr(`${own.length} โมเดล${p.local ? ' · อยู่ในเครื่องนี้ ไม่เสียเงิน' : !p.hasKey && !p.own ? ' · ยังไม่ได้ใส่คีย์' : ''}`, `${many(own.length, 'model')}${p.local ? ' · on this computer, free' : !p.hasKey && !p.own ? ' · no key yet' : ''}`)}</small></h3>${own.map(m => this.row(m)).join('')}`;
     }
     // Some providers have no list, and a new model may not be in it yet
     const typed = this.find.value.trim();
     if (!hits.length && /^[\w./:@-]{2,}$/.test(typed)) {
-      html += o.providers().filter(p => !p.local && (p.hasKey || p.own)).map(p => `<div class="model" data-id="${esc(p.id === 'openrouter' ? typed : `${p.id}::${typed}`)}"><button type="button" class="pick" data-do="pick"><b>ใช้ชื่อ ${esc(typed)}</b><small>ไม่อยู่ในรายการของ ${esc(p.name)}</small></button></div>`).join('');
+      html += o.providers().filter(p => !p.local && (p.hasKey || p.own)).map(p => `<div class="model" data-id="${esc(p.id === 'openrouter' ? typed : `${p.id}::${typed}`)}"><button type="button" class="pick" data-do="pick"><b>${tr(`ใช้ชื่อ ${esc(typed)}`, `Use the name ${esc(typed)}`)}</b><small>${tr(`ไม่อยู่ในรายการของ ${esc(p.name)}`, `Not on the list of ${esc(p.name)}`)}</small></button></div>`).join('');
     }
-    this.list.innerHTML = html || '<p class="comment">ไม่พบโมเดลที่ตรงกับที่ค้น</p>';
+    this.list.innerHTML = html || `<p class="comment">${tr('ไม่พบโมเดลที่ตรงกับที่ค้น', 'No model matches')}</p>`;
   }
 }

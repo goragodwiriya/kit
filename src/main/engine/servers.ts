@@ -12,6 +12,7 @@ import {KEPT, type Server, type ServerState, type Settings} from '../../shared/t
 import type {Client, Logins} from './logins.ts';
 import {NETWORK_OF_ONES_OWN} from '../providers.ts';
 import {Refused} from './projects.ts';
+import {tr} from '../../shared/words.ts';
 
 type Config = McpServerConfig & {type?: string; command?: string; args?: string[]; env?: Record<string, string>; url?: string; headers?: Record<string, string>};
 const CHECK_MS = 25000;
@@ -38,7 +39,7 @@ const line = (list: string[]): string => list.map(w => (/[\s"']|^$/.test(w) ? (w
 /** NAME=value or Name: value, one on a line */
 const pairs = (text: string, old: Record<string, string> = {}): Record<string, string> => Object.fromEntries(text.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
   const [, name, value] = /^([\w.-]+)\s*[=:]\s*(.*)$/.exec(l) || [];
-  if (!name) throw new Refused(`อ่านบรรทัดนี้ไม่ได้: ${l.slice(0, 40)} เขียนเป็น ชื่อ=ค่า บรรทัดละหนึ่งตัว`);
+  if (!name) throw new Refused(tr(`อ่านบรรทัดนี้ไม่ได้: ${l.slice(0, 40)} เขียนเป็น ชื่อ=ค่า บรรทัดละหนึ่งตัว`, `This line cannot be read: ${l.slice(0, 40)}. Write NAME=value, one on each line`));
   return [name, value === KEPT ? old[name] ?? '' : value];
 }));
 
@@ -86,9 +87,9 @@ export class Servers {
 
   login(name: string, client?: Client): ReturnType<Logins['login']> {
     const c = {...claudeServers(), ...this.own()}[name];
-    if (!c?.url) throw new Refused('เซิร์ฟเวอร์นี้ไม่มีการเข้าสู่ระบบ');
+    if (!c?.url) throw new Refused(tr('เซิร์ฟเวอร์นี้ไม่มีการเข้าสู่ระบบ', 'This server has no sign-in'));
     const {protocol, hostname} = new URL(c.url);
-    if (protocol === 'http:' && !NETWORK_OF_ONES_OWN.test(hostname)) throw new Refused('ที่อยู่ต้องขึ้นต้นด้วย https:// จึงจะเข้าสู่ระบบได้');
+    if (protocol === 'http:' && !NETWORK_OF_ONES_OWN.test(hostname)) throw new Refused(tr('ที่อยู่ต้องขึ้นต้นด้วย https:// จึงจะเข้าสู่ระบบได้', 'The address has to start with https:// to sign in'));
     return this.logins.login(name, c.url, c.headers || {}, client);
   }
 
@@ -111,14 +112,14 @@ export class Servers {
   async save({was, name, type, what, secrets}: Pick<Server, 'name' | 'type' | 'what' | 'secrets'> & {was: string}): Promise<void> {
     const servers = this.own();
     const old = servers[was];
-    if (!/^[\w-]{1,40}$/.test(name) || name === OWN) throw new Refused('ชื่อใช้ได้เฉพาะ a-z 0-9 - และ _');
-    if (name !== was && (name in servers || name in claudeServers())) throw new Refused('มีเซิร์ฟเวอร์ชื่อนี้แล้ว');
+    if (!/^[\w-]{1,40}$/.test(name) || name === OWN) throw new Refused(tr('ชื่อใช้ได้เฉพาะ a-z 0-9 - และ _', 'The name can only have a-z 0-9 - and _'));
+    if (name !== was && (name in servers || name in claudeServers())) throw new Refused(tr('มีเซิร์ฟเวอร์ชื่อนี้แล้ว', 'There is a server with this name already'));
     if (type === 'command') {
       const [command, ...args] = words(what);
-      if (!command) throw new Refused('ใส่คำสั่งที่เปิดเซิร์ฟเวอร์');
+      if (!command) throw new Refused(tr('ใส่คำสั่งที่เปิดเซิร์ฟเวอร์', 'Enter the command that starts the server'));
       servers[name] = {type: 'stdio', command, args, env: pairs(secrets, old?.env)};
     } else {
-      if (!/^https?:$/.test(URL.parse(what.trim())?.protocol || '')) throw new Refused('ที่อยู่ต้องขึ้นต้นด้วย https:// หรือ http://');
+      if (!/^https?:$/.test(URL.parse(what.trim())?.protocol || '')) throw new Refused(tr('ที่อยู่ต้องขึ้นต้นด้วย https:// หรือ http://', 'The address has to start with https:// or http://'));
       servers[name] = {type, url: what.trim(), headers: pairs(secrets, old?.headers)};
     }
     if (was && was !== name) delete servers[was];

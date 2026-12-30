@@ -24,8 +24,8 @@ export interface Started {
   close: () => Promise<void>;
 }
 
-/** hasKey: a key was given before. opened: a folder in the folder of the test that Kit is started with */
-export const start = async (hasKey: boolean, opened = ''): Promise<Started> => {
+/** hasKey: a key was given before. opened: a folder in the folder of the test that Kit is started with. language: of the computer */
+export const start = async (hasKey: boolean, opened = '', language = 'th'): Promise<Started> => {
   const dir = temporary('kit-app-');
   if (opened) fs.mkdirSync(path.join(dir, opened));
   const folder = path.join(dir, 'shop');
@@ -39,7 +39,7 @@ export const start = async (hasKey: boolean, opened = ''): Promise<Started> => {
   store.saveProject({path: folder, name: 'ร้านค้า', mode: 'default', url: 'http://localhost/shop', added: new Date().toISOString()});
   if (hasKey) store.set('key', 'plain:sk-or-test');
   store.close();
-  const environment = {...process.env as Record<string, string>, KIT_HOME: home, KIT_UPSTREAM: model.url, KIT_OLLAMA: model.url + '/none'};
+  const environment = {...process.env as Record<string, string>, KIT_HOME: home, KIT_LANG: language, KIT_UPSTREAM: model.url, KIT_OLLAMA: model.url + '/none'};
   const app = await _electron.launch({args: [root, ...(opened ? [path.join(dir, opened)] : [])], env: environment});
   const page = await app.firstWindow();
   const wrong: string[] = [];
@@ -59,6 +59,10 @@ export const start = async (hasKey: boolean, opened = ''): Promise<Started> => {
     },
     done: () => page.waitForSelector('.msg.is-bot:last-of-type .acts.is-last', {timeout: 15000}),
     close: async () => {
+      // After a test that failed something may still run, and Kit would wait for a person
+      await app.evaluate(({dialog}) => {
+        dialog.showMessageBoxSync = () => 1;
+      }).catch(() => {});
       await app.close();
       model.close();
       away(dir);

@@ -1,4 +1,5 @@
 /** What the window and the engine say to each other */
+import type {Language} from './words.ts';
 
 /** Projects: ask first, work on its own, plan first. Chats without a project: only talk, or also read this computer */
 export type Mode = 'default' | 'acceptEdits' | 'plan' | 'chat' | 'read';
@@ -244,6 +245,8 @@ export interface Settings {
   /** Mode of new chats without a project */
   mode: 'chat' | 'read';
   theme: Theme;
+  /** Of the screens; the AI answers in the language it is written to */
+  language: Language | 'system';
   /** Tell when an answer is ready or waits, while the window is behind others */
   notify: boolean;
   /** The AI may search the web, through OpenRouter */
@@ -307,8 +310,35 @@ export interface GitState {
   changed: Changed[];
   /** How many more there are */
   more: number;
-  log: {id: string; title: string; at: string; by: string}[];
+  /** out: no server has it yet */
+  log: {id: string; title: string; at: string; by: string; out: boolean}[];
+  /** Names of the servers it is connected to */
+  remotes: string[];
+  /** Changes that were put aside, the latest first */
+  stashes: {id: string; title: string; at: string}[];
+  /** Two lines of commits are being made one, and wait for the person */
+  doing: '' | 'merge' | 'rebase';
 }
+
+export interface Branch {
+  name: string;
+  /** The server that has it, '' for one of this computer */
+  remote: string;
+  at: string;
+  /** Of its latest commit */
+  title: string;
+  now: boolean;
+}
+
+/** branch: name, with "remote/" before it for one that only a server has. remote (push): where a branch goes that is on none */
+export type GitWork =
+  | {do: 'init' | 'fetch' | 'pull' | 'stash' | 'uncommit' | 'continue' | 'abort'}
+  | {do: 'push'; remote?: string}
+  | {do: 'remote'; url: string}
+  | {do: 'switch'; branch: string; isNew?: boolean}
+  | {do: 'merge'; branch: string}
+  | {do: 'unstash'; id: string}
+  | {do: 'discard'; files: string[]};
 
 /** Told to the window without being asked */
 export type News =
@@ -409,6 +439,10 @@ export interface Actions {
   git: [{project: string}, GitState | null];
   gitDiff: [{project: string; file?: string; commit?: string}, string[]];
   commit: [{project: string; files: string[]; message: string}, string];
+  branches: [{project: string}, Branch[]];
+  /** A command of git; gives what to tell the person */
+  gitWork: [{project: string; work: GitWork}, string];
+  gitStop: [{project: string}, null];
   /** Opens the terminal of a project, or changes its size */
   terminal: [{project: string; cols: number; rows: number}, null];
   type: [{project: string; data: string}, null];

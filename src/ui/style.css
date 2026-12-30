@@ -1111,7 +1111,7 @@ dialog:has(.picture) {
   overflow: auto;
   padding-bottom: 1rem;
 }
-#tool_git > :is(p, h3, textarea, .changes, .commits) {
+#tool_git > :is(p, h3, textarea, .changes, .commits), .top > p {
   margin: .3rem .75rem;
 }
 #tool_git > textarea {
@@ -1119,9 +1119,65 @@ dialog:has(.picture) {
   flex: none;
   resize: vertical;
 }
-#tool_git > .row {
+#tool_git > .row, .top .row {
   flex: none;
   flex-wrap: wrap;
+}
+.top {
+  flex: none;
+}
+.branch svg {
+  width: 1rem;
+  height: 1rem;
+}
+.branch [data-git=branches] {
+  max-width: 60%;
+  overflow: hidden;
+}
+.branch [data-git=branches] b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.branch > .grow {
+  min-width: .2rem;
+}
+.btn.is-wanted {
+  border-color: var(--ink);
+  color: var(--ink);
+  font-weight: 600;
+}
+.note {
+  margin: .4rem .75rem .6rem;
+  padding: .55rem .75rem;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--warn);
+  border-radius: .6rem;
+  font-size: .9rem;
+}
+.note .row {
+  padding: .4rem 0 0;
+}
+.note.is-busy {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  border-left-color: var(--ink);
+}
+.note.is-problem {
+  border-left-color: var(--bad);
+}
+.note > .tool {
+  float: right;
+  margin: -.3rem -.4rem 0 .4rem;
+}
+.note pre {
+  max-height: 9rem;
+  margin-top: .4rem;
+  overflow: auto;
+  color: var(--muted);
+  font: .78rem/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 #tool_git h3 {
   margin-top: 1rem;
@@ -1156,6 +1212,14 @@ dialog:has(.picture) {
 }
 #tool_git summary :is(.is-deleted, .is-conflict) {
   color: var(--bad);
+}
+#tool_git summary .is-out {
+  width: auto;
+  color: var(--ink);
+}
+#tool_git summary .is-out svg {
+  width: .85rem;
+  height: .85rem;
 }
 #tool_git summary code {
   color: var(--muted);
@@ -1244,6 +1308,46 @@ dialog footer span {
 .dialog-body > label > :is(input, select, textarea) {
   margin-top: .2rem;
   font-size: 1rem;
+}
+.picks {
+  max-height: min(24rem, 45vh);
+  overflow: auto;
+}
+.pick {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+}
+.pick > [data-do]:not(.btn) {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: .7rem;
+  min-width: 0;
+  padding: .45rem .6rem;
+  border: 0;
+  border-radius: .5rem;
+  background: none;
+  text-align: left;
+}
+.pick > [data-do]:not(.btn):hover:enabled {
+  background: var(--hover);
+}
+.pick svg {
+  flex: none;
+  color: var(--muted);
+}
+.pick span {
+  min-width: 0;
+}
+.pick :is(b, small) {
+  display: block;
+  font-weight: 500;
+}
+.pick small {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
 }
 .dialog-error {
   padding: 0 1rem .7rem;

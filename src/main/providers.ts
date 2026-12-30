@@ -7,6 +7,10 @@ import type {Api, Model, Provider} from '../shared/types.ts';
 import {Refused} from './engine/projects.ts';
 import type {Route} from './relay.ts';
 import type {Store} from './store.ts';
+import {tr} from '../shared/words.ts';
+
+/** Nothing can be asked of this provider: it is not there, or does not take the key */
+class Unusable extends Refused {}
 
 interface Known {
   id: string;
@@ -128,7 +132,7 @@ export class Providers {
 
   private find(id: string): Known {
     const p = this.all().find(x => x.id === id);
-    if (!p) throw new Refused('ไม่มีผู้ให้บริการนี้ในการตั้งค่าแล้ว เลือกโมเดลอื่น');
+    if (!p) throw new Refused(tr('ไม่มีผู้ให้บริการนี้ในการตั้งค่าแล้ว เลือกโมเดลอื่น', 'This provider is no longer in the settings. Choose another model'));
     return p;
   }
 
@@ -156,16 +160,16 @@ export class Providers {
 
   private async fetch(p: Known, url: string, key?: string): Promise<any> {
     const answer = await fetch(url, {headers: {...this.headers(p, key), ...(p.id === 'anthropic' ? {'anthropic-version': '2023-06-01'} : {})}, signal: AbortSignal.timeout(p.local ? 2000 : WAIT_MS)}).catch(() => {
-      throw new Refused(p.local ? `${p.name} ไม่ได้เปิดอยู่` : `ต่อ ${p.name} ไม่ได้ ตรวจที่อยู่และอินเทอร์เน็ต`);
+      throw new Unusable(p.local ? tr(`${p.name} ไม่ได้เปิดอยู่`, `${p.name} is not running`) : tr(`ต่อ ${p.name} ไม่ได้ ตรวจที่อยู่และอินเทอร์เน็ต`, `Could not reach ${p.name}. Check the address and your internet connection`));
     });
     if (!answer.ok) {
       // Google says 400 to a wrong key
       const text = answer.status === 400 ? await answer.text() : '';
-      if (answer.status === 401 || answer.status === 403 || /api.?key/i.test(text)) throw new Refused(`${p.name} ไม่รับคีย์นี้ ตรวจว่าคัดลอกมาครบ`);
-      throw new Refused(`${p.name} ตอบกลับว่า HTTP ${answer.status}`);
+      if (answer.status === 401 || answer.status === 403 || /api.?key/i.test(text)) throw new Unusable(tr(`${p.name} ไม่รับคีย์นี้ ตรวจว่าคัดลอกมาครบ`, `${p.name} does not accept this key. Check that you copied all of it`));
+      throw new Refused(tr(`${p.name} ตอบกลับว่า HTTP ${answer.status}`, `${p.name} answered HTTP ${answer.status}`));
     }
     return answer.json().catch(() => {
-      throw new Refused(`${p.name} ไม่ได้ส่งรายชื่อโมเดลกลับมา`);
+      throw new Refused(tr(`${p.name} ไม่ได้ส่งรายชื่อโมเดลกลับมา`, `${p.name} did not send a list of models`));
     });
   }
 
@@ -179,7 +183,7 @@ export class Providers {
       }));
     }
     const {data} = await this.fetch(p, p.list || (p.api === 'messages' ? p.url + '/v1/models?limit=1000' : p.url + '/models'), key);
-    if (!Array.isArray(data)) throw new Refused(`${p.name} ไม่ได้ส่งรายชื่อโมเดลกลับมา`);
+    if (!Array.isArray(data)) throw new Refused(tr(`${p.name} ไม่ได้ส่งรายชื่อโมเดลกลับมา`, `${p.name} did not send a list of models`));
     const same = new Map(!p.vendor ? [] : (this.kept.openrouter?.models || []).filter(m => m.id.startsWith(p.vendor + '/') && !m.id.includes(':')).map(m => [bare(m.id.slice(p.vendor!.length + 1)), m]));
     return (data as Entry[]).map(m => ({...m, id: m.id.replace(/^models\//, '')})).filter(m => !NO_CHAT.test(m.id) && !(p.id === 'openai' && NO_CHAT_OPENAI.test(m.id))).map(m => {
       const like = same.get(bare(m.id));
@@ -212,7 +216,7 @@ export class Providers {
     await Promise.all(others.map(p => this.load(p, refresh)));
     this.store.set('catalog', JSON.stringify(this.kept));
     const list = [this.known[0], ...others].flatMap(p => this.kept[p.id]?.models || []);
-    if (!list.length) throw new Refused(`โหลดรายชื่อโมเดลไม่ได้: ${this.problems.get('openrouter')}`);
+    if (!list.length) throw new Refused(tr(`โหลดรายชื่อโมเดลไม่ได้: ${this.problems.get('openrouter')}`, `The list of models could not be loaded: ${this.problems.get('openrouter')}`));
     return list;
   }
 
@@ -243,7 +247,7 @@ export class Providers {
   route(id: string): Route {
     const [provider, name] = splitId(id);
     const p = this.find(provider);
-    if (!this.secrets.get(p.id) && !p.local && !p.own) throw new Refused(`ยังไม่ได้ใส่คีย์ของ ${p.name} ใส่ในหน้าตั้งค่า หรือเลือกโมเดลอื่น`);
+    if (!this.secrets.get(p.id) && !p.local && !p.own) throw new Refused(tr(`ยังไม่ได้ใส่คีย์ของ ${p.name} ใส่ในหน้าตั้งค่า หรือเลือกโมเดลอื่น`, `There is no key for ${p.name} yet. Add it in the settings, or choose another model`));
     const model = this.model(id);
     return {
       name: p.name, model: name, api: p.api, url: p.url, headers: this.headers(p),
@@ -265,8 +269,8 @@ export class Providers {
       const api = o.api || old?.api || 'chat';
       const url = (o.url ?? old?.url ?? '').trim().replace(/\/+$/, '').replace(api === 'chat' ? /\/chat\/completions$/ : /(\/v1)?(\/messages)?$/, '');
       const where = URL.parse(url);
-      if (!where || !/^https?:$/.test(where.protocol)) throw new Refused('ที่อยู่ API ต้องขึ้นต้นด้วย https:// หรือ http://');
-      if (where.protocol === 'http:' && !NETWORK_OF_ONES_OWN.test(where.hostname)) throw new Refused('ที่อยู่นอกเครือข่ายของคุณต้องเป็น https:// ไม่อย่างนั้นคนอื่นอ่านคีย์ได้ระหว่างทาง');
+      if (!where || !/^https?:$/.test(where.protocol)) throw new Refused(tr('ที่อยู่ API ต้องขึ้นต้นด้วย https:// หรือ http://', 'The API address has to start with https:// or http://'));
+      if (where.protocol === 'http:' && !NETWORK_OF_ONES_OWN.test(where.hostname)) throw new Refused(tr('ที่อยู่นอกเครือข่ายของคุณต้องเป็น https:// ไม่อย่างนั้นคนอื่นอ่านคีย์ได้ระหว่างทาง', 'An address outside your network has to start with https://, or others could read the key on its way'));
       const name = (o.name ?? old?.name ?? '').trim().slice(0, 60) || where.hostname;
       p = {id: old?.id || 'own-' + Date.now().toString(36), name, api, url, own: true};
     }
@@ -277,7 +281,7 @@ export class Providers {
     }
     if (p!.id === 'openrouter') await this.fetch(p!, p!.url + '/v1/key', key);
     const models = await this.fetchModels(p!, key).catch(e => {
-      if (p!.id === 'openrouter' || (p!.own && !/ไม่รับคีย์|ต่อ .* ไม่ได้/.test(e.message))) return []; // some have no list: the person writes the id of a model
+      if (p!.id === 'openrouter' || (p!.own && !(e instanceof Unusable))) return []; // some have no list: the person writes the id of a model
       throw e;
     });
     if (p!.own) this.store.set('providers', JSON.stringify([...this.own().filter(x => x.id !== p!.id), p].map(({own, ...x}: any) => x)));

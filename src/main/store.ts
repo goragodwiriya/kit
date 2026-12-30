@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import type {ChatRow, Costs, Message, Mode, Settings, Spent} from '../shared/types.ts';
+import {tr} from '../shared/words.ts';
 
 export interface StoredProject {
   path: string;
@@ -31,6 +32,7 @@ export const DEFAULTS: Settings = {
   instructions: '',
   mode: 'read',
   theme: 'system',
+  language: 'system',
   notify: true,
   webSearch: true,
   pictures: true,
@@ -228,7 +230,7 @@ export class Store {
   get spentUp(): string {
     const {limit} = this.settings();
     const month = limit ? this.month() : 0;
-    return limit && month >= limit ? `เดือนนี้ใช้ไป $${month.toFixed(2)} ครบวงเงิน $${limit} ที่ตั้งไว้แล้ว เพิ่มวงเงินได้ที่ ตั้งค่า → ค่าใช้จ่าย หรือใช้โมเดลที่รันในเครื่องนี้` : '';
+    return limit && month >= limit ? tr(`เดือนนี้ใช้ไป $${month.toFixed(2)} ครบวงเงิน $${limit} ที่ตั้งไว้แล้ว เพิ่มวงเงินได้ที่ ตั้งค่า → ค่าใช้จ่าย หรือใช้โมเดลที่รันในเครื่องนี้`, `You have spent $${month.toFixed(2)} this month and reached your limit of $${limit}. Raise it in Settings → Costs, or use a model on this computer`) : '';
   }
 
   // ---- Projects -------------------------------------------------------------

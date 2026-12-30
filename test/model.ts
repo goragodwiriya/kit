@@ -11,6 +11,8 @@ export const WINDOWS = process.platform === 'win32';
 export const temporary = (name: string): string => fs.realpathSync.native(fs.mkdtempSync(path.join(WINDOWS ? os.homedir() : os.tmpdir(), name)));
 /** Windows lets nobody delete what a program that just ended still holds */
 export const away = (dir: string): void => fs.rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
+/** Where Claude Code wants the plan */
+export const planFile = (request: any): string => JSON.parse(`"${(WINDOWS ? /[A-Z]:(?:\\\\[^\\"\s`]+)*\\\\claude\\\\plans\\\\[\w-]+\.md/ : /[^\s"\\`]+\/claude\/plans\/[\w-]+\.md/).exec(JSON.stringify(request))![0]}"`);
 
 export type Block = {text: string} | {tool: string; input: Record<string, unknown>};
 /** How the relay reaches it as OpenRouter */

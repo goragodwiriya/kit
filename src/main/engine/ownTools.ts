@@ -78,7 +78,7 @@ const readPdf = async (file: string, data: Buffer, o: OwnToolsOptions, pages: st
     try {
       for (const n of bare.slice(0, PICTURES_AT_ONCE)) {
         const name = path.join(folder, String(n));
-        await promisify(execFile)('pdftoppm', ['-jpeg', '-singlefile', '-scale-to', '1600', '-f', String(n), '-l', String(n), file, name], {env: {...process.env, PATH: o.PATH}, timeout: 60000});
+        await promisify(execFile)('pdftoppm', ['-jpeg', '-singlefile', '-scale-to', '1600', '-f', String(n), '-l', String(n), file, name], {env: {...process.env, PATH: o.PATH}, windowsHide: true, timeout: 60000});
         content.push({type: 'text', text: `Page ${n}:`}, {type: 'image', data: fs.readFileSync(name + '.jpg').toString('base64'), mimeType: 'image/jpeg'});
       }
     } finally {

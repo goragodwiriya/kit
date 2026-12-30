@@ -9,6 +9,7 @@ import {execFile} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import {promisify} from 'node:util';
 import {Zip, all, child, nodes, parse, relations, value, walk, type Node} from './zip.ts';
+import {many, tr} from '../shared/words.ts';
 
 export type PictureType = 'png' | 'jpg' | 'gif' | 'webp';
 export interface Document {
@@ -71,7 +72,7 @@ class Pictures {
     let mark = '';
     if (type && data.length >= MIN_PICTURE && data.length <= MAX_PICTURE) {
       if (this.found.length < MAX_PICTURES) {
-        const name = `รูป ${this.found.length + 1}`;
+        const name = tr(`รูป ${this.found.length + 1}`, `Picture ${this.found.length + 1}`);
         this.found.push({name, type, data});
         mark = `[${name}]`;
       } else {
@@ -272,7 +273,7 @@ class Word {
   /** Footnotes, endnotes and comments */
   notes(file: string, root: string, one: string, mark: string): string {
     return this.part(`word/${file}.xml`, root).filter(n => n.name === one && !n.at['w:type'])
-      .map(n => `[^${mark}${n.at['w:id']}]: ${n.at['w:author'] ? `ความเห็นของ ${n.at['w:author']}: ` : ''}${this.blocks(nodes(n)).trim().replace(/\s*\n\s*/g, ' ')}\n`).join('');
+      .map(n => `[^${mark}${n.at['w:id']}]: ${n.at['w:author'] ? `${tr(`ความเห็นของ ${n.at['w:author']}:`, `Comment by ${n.at['w:author']}:`)} ` : ''}${this.blocks(nodes(n)).trim().replace(/\s*\n\s*/g, ' ')}\n`).join('');
   }
 }
 
@@ -289,9 +290,9 @@ const readWord = (zip: Zip): Document => {
   if (whole) {
     const around = new Set(zip.names.filter(n => /^word\/(header|footer)\d*\.xml$/.test(n)).map(n => word.blocks(word.part(n, n.includes('header') ? 'w:hdr' : 'w:ftr')).trim()).filter(t => /\p{L}{2}/u.test(t)));
     const notes = word.notes('footnotes', 'w:footnotes', 'w:footnote', '') + word.notes('endnotes', 'w:endnotes', 'w:endnote', 'e') + word.notes('comments', 'w:comments', 'w:comment', 'c');
-    whole = out.add((notes && '\n' + notes) + [...around].map(t => `\nหัวหรือท้ายกระดาษ: ${t.replace(/\s*\n\s*/g, ' / ')}\n`).join(''));
+    whole = out.add((notes && '\n' + notes) + [...around].map(t => `\n${tr(`หัวหรือท้ายกระดาษ: ${t.replace(/\s*\n\s*/g, ' / ')}`, `Header or footer: ${t.replace(/\s*\n\s*/g, ' / ')}`)}\n`).join(''));
   }
-  return {text: out.text.trim().replace(/\n{3,}/g, '\n\n') + '\n', pictures: pictures.found, left: leftOf([whole ? '' : 'เนื้อหาส่วนท้ายของเอกสาร', pictures.more ? `อีก ${pictures.more} รูป` : ''])};
+  return {text: out.text.trim().replace(/\n{3,}/g, '\n\n') + '\n', pictures: pictures.found, left: leftOf([whole ? '' : tr('เนื้อหาส่วนท้ายของเอกสาร', 'Text at the end of the document'), pictures.more ? tr(`อีก ${pictures.more} รูป`, many(pictures.more, 'more picture')) : ''])};
 };
 
 // ---- Excel ------------------------------------------------------------------
@@ -342,7 +343,7 @@ const readExcel = (zip: Zip): Document => {
     const file = links.get(sheet.at['r:id'] ?? sheet.at.id)?.to || '';
     if (!/worksheets\//.test(file)) continue; // a chart
     if (left.length) {
-      left.push(`ชีต ${name}`);
+      left.push(tr(`ชีต ${name}`, `Sheet ${name}`));
       continue;
     }
     const rows: {at: number; cells: string[]}[] = [];
@@ -391,9 +392,9 @@ const readExcel = (zip: Zip): Document => {
         }
       }
     });
-    const head = `## ชีต ${name}${state && state !== 'visible' ? ' (ซ่อนไว้)' : ''}\n`;
+    const head = `## ${tr('ชีต', 'Sheet')} ${name}${state && state !== 'visible' ? tr(' (ซ่อนไว้)', ' (hidden)') : ''}\n`;
     if (!rows.length) {
-      out.add(head + 'ว่าง\n\n');
+      out.add(head + `${tr('ว่าง', 'empty')}\n\n`);
       continue;
     }
     // Columns and rows as in Excel, so that the model can name a cell
@@ -411,10 +412,10 @@ const readExcel = (zip: Zip): Document => {
     } else {
       full = true;
     }
-    if (full) left.push(shown ? `ชีต ${name} ตั้งแต่แถว ${rows[shown]?.at ?? rows.at(-1)!.at + 1}` : `ชีต ${name}`);
+    if (full) left.push(shown ? tr(`ชีต ${name} ตั้งแต่แถว ${rows[shown]?.at ?? rows.at(-1)!.at + 1}`, `Sheet ${name} from row ${rows[shown]?.at ?? rows.at(-1)!.at + 1}`) : tr(`ชีต ${name}`, `Sheet ${name}`));
     out.text += '\n';
   }
-  return {text: out.text.trim() + '\n', pictures: [], left: leftOf([left.slice(0, 5).join(', ') + (left.length > 5 ? ` และอีก ${left.length - 5} ชีต` : '')])};
+  return {text: out.text.trim() + '\n', pictures: [], left: leftOf([left.slice(0, 5).join(', ') + (left.length > 5 ? ` ${tr(`และอีก ${left.length - 5} ชีต`, `and ${many(left.length - 5, 'more sheet')}`)}` : '')])};
 };
 
 // ---- PowerPoint -------------------------------------------------------------
@@ -457,12 +458,12 @@ const readPowerPoint = (zip: Zip): Document => {
     read(slide);
     const note = [...own.values()].find(r => r.type === 'notesSlide')?.to;
     const notes = !note ? [] : all(parse(zip.text(note)), 'p:sp').filter(s => all(s, 'p:ph')[0]?.at.type === 'body').flatMap(linesOf);
-    if (!out.add(`## สไลด์ ${i + 1}${title ? `: ${title}` : ''}${hidden ? ' (ซ่อนไว้)' : ''}\n${body.filter(Boolean).map(l => l + '\n').join('')}${notes.length ? `บันทึกผู้บรรยาย: ${notes.join(' / ')}\n` : ''}\n`)) {
-      left.push(`สไลด์ ${i + 1}–${slides.length}`);
+    if (!out.add(`## ${tr('สไลด์', 'Slide')} ${i + 1}${title ? `: ${title}` : ''}${hidden ? tr(' (ซ่อนไว้)', ' (hidden)') : ''}\n${body.filter(Boolean).map(l => l + '\n').join('')}${notes.length ? `${tr(`บันทึกผู้บรรยาย: ${notes.join(' / ')}`, `Speaker notes: ${notes.join(' / ')}`)}\n` : ''}\n`)) {
+      left.push(tr(`สไลด์ ${i + 1}–${slides.length}`, `Slides ${i + 1}–${slides.length}`));
       break;
     }
   }
-  return {text: out.text.trim() + '\n', pictures: pictures.found, left: leftOf([...left, pictures.more ? `อีก ${pictures.more} รูป` : ''])};
+  return {text: out.text.trim() + '\n', pictures: pictures.found, left: leftOf([...left, pictures.more ? tr(`อีก ${pictures.more} รูป`, many(pictures.more, 'more picture')) : ''])};
 };
 
 // ---- All of them ------------------------------------------------------------
@@ -486,11 +487,11 @@ export const convert = async (data: Buffer | string, from: string, to: string, P
 export const readDocument = async (name: string, data: Buffer, PATH = process.env.PATH!): Promise<Document> => {
   let kind = extension(name);
   const old = data.subarray(0, 4).toString('hex') === 'd0cf11e0'; // what Office wrote before 2007, and files with a password
-  if (old && KINDS.test(name)) throw new Error('ไฟล์นี้ใส่รหัสผ่านไว้ บันทึกเป็นไฟล์ที่ไม่มีรหัสผ่านก่อน');
+  if (old && KINDS.test(name)) throw new Error(tr('ไฟล์นี้ใส่รหัสผ่านไว้ บันทึกเป็นไฟล์ที่ไม่มีรหัสผ่านก่อน', 'This file has a password. Save it without one first'));
   if (kind in OTHERS) {
-    if (!hasOffice(PATH)) throw new Error(`ไฟล์ .${kind} ต้องมี LibreOffice ในเครื่องจึงจะอ่านได้ หรือบันทึกเป็น .${OTHERS[kind]} ก่อน`);
+    if (!hasOffice(PATH)) throw new Error(tr(`ไฟล์ .${kind} ต้องมี LibreOffice ในเครื่องจึงจะอ่านได้ หรือบันทึกเป็น .${OTHERS[kind]} ก่อน`, `Reading .${kind} files needs LibreOffice on this computer. Or save it as .${OTHERS[kind]} first`));
     data = await convert(data, kind, OTHERS[kind], PATH).catch(() => {
-      throw new Error('LibreOffice เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหรือใส่รหัสผ่านไว้');
+      throw new Error(tr('LibreOffice เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสียหรือใส่รหัสผ่านไว้', 'LibreOffice cannot open this file. It may be damaged or have a password'));
     });
     kind = OTHERS[kind];
   }
@@ -499,7 +500,7 @@ export const readDocument = async (name: string, data: Buffer, PATH = process.en
     return kind.startsWith('d') ? readWord(zip) : kind.startsWith('x') ? readExcel(zip) : readPowerPoint(zip);
   } catch (e) {
     console.error(e);
-    throw new Error('เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสีย');
+    throw new Error(tr('เปิดไฟล์นี้ไม่ได้ ไฟล์อาจเสีย', 'This file cannot be opened. It may be damaged'));
   }
 };
 

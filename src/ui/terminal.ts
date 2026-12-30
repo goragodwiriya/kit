@@ -1,6 +1,7 @@
 /** Shows the terminals of the projects. Loaded when the first one is opened */
 import {FitAddon} from '@xterm/addon-fit';
 import {Terminal, type ITheme} from '@xterm/xterm';
+import {tr} from '../shared/words.ts';
 
 interface Shell {
   box: HTMLElement;
@@ -89,7 +90,7 @@ export class Terminals {
     const shell = this.all.get(project);
     if (!shell) return;
     shell.ended = true;
-    shell.term.write('\r\n\x1b[2mเทอร์มินัลปิดแล้ว กด Enter เพื่อเปิดใหม่\x1b[0m\r\n');
+    shell.term.write(`\r\n${tr('\x1b[2mเทอร์มินัลปิดแล้ว กด Enter เพื่อเปิดใหม่\x1b[0m\r', '\x1b[2mThe terminal has ended. Press Enter to open it again\x1b[0m\r')}\n`);
   }
 
   /** What is selected, else what is on the screen now */

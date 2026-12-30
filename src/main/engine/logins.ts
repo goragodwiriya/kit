@@ -11,6 +11,7 @@ import {auth, extractWWWAuthenticateParams, type OAuthClientProvider, type OAuth
 import type {OAuthError} from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import type {OAuthClientInformationMixed, OAuthTokens} from '@modelcontextprotocol/sdk/shared/auth.js';
 import {Refused} from './projects.ts';
+import {tr} from '../../shared/words.ts';
 
 /** Where the browser comes back to. A person who registers Kit at a service has to write it there, so it stays the same */
 const PORT = 41589;
@@ -86,22 +87,22 @@ export class Logins {
     const {promise: allowed, resolve, reject} = Promise.withResolvers<string>();
     allowed.catch(() => {});
     signal.addEventListener('abort', () => reject(new Refused('')), {once: true});
-    const patience = setTimeout(() => reject(new Refused('รอนานเกินไป กดเข้าสู่ระบบอีกครั้ง')), PERSON_MS);
+    const patience = setTimeout(() => reject(new Refused(tr('รอนานเกินไป กดเข้าสู่ระบบอีกครั้ง', 'This took too long. Sign in again'))), PERSON_MS);
     const server = http.createServer((request, response) => {
       const {pathname, searchParams: said} = new URL(request.url || '/', 'http://kit');
       const show = (status: number, text: string): void => void response.writeHead(status, {'content-type': 'text/html;charset=utf-8', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'", 'referrer-policy': 'no-referrer', connection: 'close'}).end(PAGE(text));
-      if (pathname !== '/callback' || said.get('state') !== state) return show(400, 'หน้านี้ใช้ไม่ได้แล้ว กลับไปกดเข้าสู่ระบบใน Kit อีกครั้ง');
+      if (pathname !== '/callback' || said.get('state') !== state) return show(400, tr('หน้านี้ใช้ไม่ได้แล้ว กลับไปกดเข้าสู่ระบบใน Kit อีกครั้ง', 'This page is no longer valid. Go back to Kit and sign in again'));
       const issuer = login.found?.authorizationServerMetadata?.issuer;
       const code = said.get('code');
-      if (said.has('iss') && issuer && said.get('iss') !== issuer) reject(new Refused('คำตอบไม่ได้มาจากบริการที่ถามไป จึงไม่ใช้'));
+      if (said.has('iss') && issuer && said.get('iss') !== issuer) reject(new Refused(tr('คำตอบไม่ได้มาจากบริการที่ถามไป จึงไม่ใช้', 'The answer did not come from the service that was asked, so it is not used')));
       else if (code) resolve(code);
-      else reject(new Refused(`บริการไม่อนุญาต: ${(said.get('error_description') || said.get('error') || 'ไม่ได้บอกเหตุผล').slice(0, 300)}`));
-      show(code ? 200 : 400, code ? 'กลับไปที่ Kit ได้เลย ปิดหน้านี้ได้' : 'ยังไม่ได้เข้าสู่ระบบ กลับไปดูที่ Kit');
+      else reject(new Refused(tr(`บริการไม่อนุญาต: ${(said.get('error_description') || said.get('error') || 'ไม่ได้บอกเหตุผล').slice(0, 300)}`, `The service did not allow it: ${(said.get('error_description') || said.get('error') || 'No reason was given').slice(0, 300)}`)));
+      show(code ? 200 : 400, code ? tr('กลับไปที่ Kit ได้เลย ปิดหน้านี้ได้', 'Go back to Kit. You can close this page') : tr('ยังไม่ได้เข้าสู่ระบบ กลับไปดูที่ Kit', 'You are not signed in. Go back to Kit to see why'));
     });
     const listen = (port: number): Promise<void> => new Promise((done, no) => void server.once('error', no).listen(port, '127.0.0.1', () => done()));
     try {
       await listen(login.port).catch(() => {
-        if (login.given) throw new Refused(`พอร์ต ${login.port} มีโปรแกรมอื่นใช้อยู่ ปิดโปรแกรมนั้นก่อน`);
+        if (login.given) throw new Refused(tr(`พอร์ต ${login.port} มีโปรแกรมอื่นใช้อยู่ ปิดโปรแกรมนั้นก่อน`, `Another program uses the port ${login.port}. Close it first`));
         return listen(0);
       });
       login.port = (server.address() as AddressInfo).port;
@@ -115,7 +116,7 @@ export class Logins {
         await auth(provider, about);
       } catch (e) {
         if (signal.aborted || login.client) throw e;
-        if (!(login as Login).found?.authorizationServerMetadata) throw new Refused('เซิร์ฟเวอร์นี้ไม่บอกวิธีเข้าสู่ระบบ ดูคู่มือของเซิร์ฟเวอร์แล้วใส่ token ใน Header แทน');
+        if (!(login as Login).found?.authorizationServerMetadata) throw new Refused(tr('เซิร์ฟเวอร์นี้ไม่บอกวิธีเข้าสู่ระบบ ดูคู่มือของเซิร์ฟเวอร์แล้วใส่ token ใน Header แทน', 'This server does not say how to sign in. See its manual, and put a token into a header instead'));
         return {redirect: redirectOf(PORT), why: (e as Error).message.slice(0, 300)};
       }
       await auth(provider, {...about, authorizationCode: await allowed});
@@ -124,7 +125,7 @@ export class Logins {
       return null;
     } catch (e) {
       if (signal.aborted) throw new Refused('');
-      throw e instanceof Refused ? e : new Refused(`เข้าสู่ระบบไม่ได้: ${((e as Error).message || (e as OAuthError).errorCode || 'ไม่ได้บอกเหตุผล').slice(0, 300)}`);
+      throw e instanceof Refused ? e : new Refused(tr(`เข้าสู่ระบบไม่ได้: ${((e as Error).message || (e as OAuthError).errorCode || 'ไม่ได้บอกเหตุผล').slice(0, 300)}`, `Could not sign in: ${((e as Error).message || (e as OAuthError).errorCode || 'No reason was given').slice(0, 300)}`));
     } finally {
       clearTimeout(patience);
       server.close();

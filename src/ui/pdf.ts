@@ -3,6 +3,7 @@
  * a picture of each page that has none, such as scanned ones. Loaded when needed
  */
 import {GlobalWorkerOptions, getDocument, type PDFPageProxy} from 'pdfjs-dist';
+import {tr} from '../shared/words.ts';
 
 GlobalWorkerOptions.workerSrc = 'pdfworker.js';
 const MAX_BYTES = 290_000;
@@ -33,7 +34,7 @@ const pictureOf = async (page: PDFPageProxy): Promise<Blob> => {
   canvas.width = Math.round(viewport.width);
   canvas.height = Math.round(viewport.height);
   await page.render({canvas, viewport}).promise;
-  return new Promise((done, failed) => canvas.toBlob(blob => (blob ? done(blob) : failed(new Error('วาดหน้า PDF ไม่ได้'))), 'image/jpeg', 0.85));
+  return new Promise((done, failed) => canvas.toBlob(blob => (blob ? done(blob) : failed(new Error(tr('วาดหน้า PDF ไม่ได้', 'This PDF page could not be drawn')))), 'image/jpeg', 0.85));
 };
 
 /** @param known text of the pages, when Poppler could read it: it knows more about Thai */
@@ -41,7 +42,7 @@ export const readPdf = async (data: Uint8Array, known: string[] | null): Promise
   const task = getDocument({data, wasmUrl: new URL('./', location.href).href, verbosity: 0});
   try {
     const pdf = await task.promise.catch((e: Error) => {
-      throw new Error(e.name === 'PasswordException' ? 'PDF นี้ใส่รหัสผ่านไว้ บันทึกเป็นไฟล์ที่ไม่มีรหัสผ่านก่อน' : 'เปิด PDF นี้ไม่ได้ ไฟล์อาจเสีย');
+      throw new Error(e.name === 'PasswordException' ? tr('PDF นี้ใส่รหัสผ่านไว้ บันทึกเป็นไฟล์ที่ไม่มีรหัสผ่านก่อน', 'This PDF has a password. Save it without one first') : tr('เปิด PDF นี้ไม่ได้ ไฟล์อาจเสีย', 'This PDF cannot be opened. The file may be damaged'));
     });
     const done: Pdf = {pages: pdf.numPages, text: '', pictures: [], left: []};
     let size = 0;
@@ -49,7 +50,7 @@ export const readPdf = async (data: Uint8Array, known: string[] | null): Promise
       const page = await pdf.getPage(n);
       const raw = known?.[n - 1] ?? await textOf(page);
       const text = tidy(raw);
-      const part = text && `--- หน้า ${n} ---\n${text}\n\n`;
+      const part = text && `${tr(`--- หน้า ${n} ---`, `--- Page ${n} ---`)}\n${text}\n\n`;
       const bytes = new TextEncoder().encode(part).length;
       const bare = raw.includes('\0') || text.replace(/\s/g, '').length < 20; // a scan, a drawing, or only a page number
       if (size + bytes > MAX_BYTES || (bare && done.pictures.length === MAX_PICTURES)) {

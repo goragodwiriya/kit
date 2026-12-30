@@ -6,6 +6,8 @@ import type {News} from '../shared/types.ts';
 /** Characters that the window has not shown yet: more than HIGH, and the program waits until there are LOW */
 const HIGH = 400_000;
 const LOW = 50_000;
+/** Characters for a window that starts again */
+const KEPT = 100_000;
 
 const WINDOWS = process.platform === 'win32';
 
@@ -13,6 +15,9 @@ interface Terminal {
   pty: IPty;
   behind: number;
   waits: boolean;
+  /** The end of what it wrote, for a window that starts again */
+  last: string;
+  again?: boolean;
 }
 
 export class Terminals {
@@ -33,18 +38,21 @@ export class Terminals {
     const known = this.all.get(project);
     if (known) {
       known.pty.resize(size.cols, size.rows);
+      if (known.again && known.last) this.tell({type: 'terminal', project, data: known.last});
+      known.again = false;
       return;
     }
     const pty = spawn(this.shell, [], {name: 'xterm-256color', ...size, cwd: project, env: this.env});
-    const terminal: Terminal = {pty, behind: 0, waits: false};
+    const terminal: Terminal = {pty, behind: 0, waits: false, last: ''};
     this.all.set(project, terminal);
     pty.onData(data => {
-      terminal.behind += data.length;
+      if (!terminal.again) terminal.behind += data.length;
       if (terminal.behind > HIGH && !terminal.waits) {
         terminal.waits = true;
         pty.pause();
       }
-      this.tell({type: 'terminal', project, data});
+      terminal.last = (terminal.last + data).slice(-KEPT);
+      if (!terminal.again) this.tell({type: 'terminal', project, data});
     });
     pty.onExit(() => {
       if (this.all.get(project) !== terminal) return;
@@ -65,6 +73,16 @@ export class Terminals {
     if (terminal.waits && terminal.behind < LOW) {
       terminal.waits = false;
       terminal.pty.resume();
+    }
+  }
+
+  /** The window starts again: it shows nothing yet, and gets the end of it when it opens the terminal */
+  again(): void {
+    for (const terminal of this.all.values()) {
+      terminal.again = true;
+      terminal.behind = 0;
+      if (terminal.waits) terminal.pty.resume();
+      terminal.waits = false;
     }
   }
 

@@ -7,6 +7,7 @@ import {Picker, partsOf} from './models.ts';
 import {previewBuild, previewFile, previewKind} from './preview.ts';
 import {bestOf, openSettings, type Section} from './settings.ts';
 import {Tools, type Tool} from './tools.ts';
+import {language, locale, many, tr} from '../shared/words.ts';
 
 const {kit} = window as unknown as {kit: Bridge};
 const {call} = kit;
@@ -16,22 +17,23 @@ const run = (work: Promise<unknown>): void => {
 };
 
 const MODES: Record<Mode, string> = {
-  read: 'อ่านโค้ดและข้อมูลในเครื่อง', chat: 'แชตอย่างเดียว',
-  acceptEdits: 'ทำงานเอง ถามเฉพาะที่จำเป็น', default: 'ถามก่อนแก้ไฟล์และรันคำสั่ง', plan: 'วางแผนก่อน'
+  read: tr('อ่านโค้ดและข้อมูลในเครื่อง', 'Read code and data on this computer'), chat: tr('แชตอย่างเดียว', 'Only chat'),
+  acceptEdits: tr('ทำงานเอง ถามเฉพาะที่จำเป็น', 'Works on its own, asks only when needed'), default: tr('ถามก่อนแก้ไฟล์และรันคำสั่ง', 'Asks before it edits files and runs commands'), plan: tr('วางแผนก่อน', 'Plans first')
 };
 const TALK: Mode[] = ['read', 'chat'];
 const WORK: Mode[] = ['acceptEdits', 'default', 'plan'];
-const IDEAS = ['อธิบายว่าโค้ดนี้ทำอะไร:', 'หาบั๊กในโค้ดนี้:', 'เขียนหน้าเว็บที่', 'ช่วยเรียบเรียงข้อความนี้:'];
-const WORK_IDEAS = ['อธิบายโครงสร้างของโปรเจ็คนี้', 'ตรวจการแก้ไขที่ยังไม่ได้ commit', 'หาและแก้บั๊กนี้:', 'เพิ่มความสามารถนี้:'];
+const IDEAS = [tr('อธิบายว่าโค้ดนี้ทำอะไร:', 'Explain what this code does:'), tr('หาบั๊กในโค้ดนี้:', 'Find the bugs in this code:'), tr('เขียนหน้าเว็บที่', 'Write a web page that'), tr('ช่วยเรียบเรียงข้อความนี้:', 'Rewrite this text more clearly:')];
+const WORK_IDEAS = [tr('อธิบายโครงสร้างของโปรเจ็คนี้', 'Explain how this project is built'), tr('ตรวจการแก้ไขที่ยังไม่ได้ commit', 'Check the changes that are not committed yet'), tr('หาและแก้บั๊กนี้:', 'Find and fix this bug:'), tr('เพิ่มความสามารถนี้:', 'Add this feature:')];
 const drawEngine = (): void => {
   const {ready, part, error} = state.engine;
   $('engine').hidden = ready;
-  $('engine').innerHTML = error ? `<span>${esc(error)}</span><button type="button" class="btn">ลองใหม่</button>`
-    : `<span>กำลังดาวน์โหลดส่วนที่ใช้ทำงาน (Claude Code ของ Anthropic) ครั้งแรกครั้งเดียว ${Math.round(part * 100)}%</span><progress value="${part}"></progress>`;
+  $('engine').innerHTML = error ? `<span>${esc(error)}</span><button type="button" class="btn">${tr('ลองใหม่', 'Try again')}</button>`
+    : `<span>${tr(`กำลังดาวน์โหลดส่วนที่ใช้ทำงาน (Claude Code ของ Anthropic) ครั้งแรกครั้งเดียว ${Math.round(part * 100)}%`, `Downloading the part that does the work (Claude Code by Anthropic), only this once: ${Math.round(part * 100)}%`)}</span><progress value="${part}"></progress>`;
 };
 /** Claude Code knows it as a command: the chat becomes a summary */
 const COMPACT = '/compact';
-const REVIEW = 'ให้ reviewer ตรวจงานที่ทำในแชตนี้ด้วยสายตาใหม่ แล้วแก้ข้อที่เป็นปัญหาจริง';
+/** The question behind the button, in both languages: a chat can have both of them */
+const REVIEWS = ['ให้ reviewer ตรวจงานที่ทำในแชตนี้ด้วยสายตาใหม่ แล้วแก้ข้อที่เป็นปัญหาจริง', 'Have the reviewer check the work done in this chat with fresh eyes, then fix what is really wrong'] as const;
 /** Percent of its memory from which a chat shows how full it is */
 const SHOW_FULL = 50;
 /** Part of the monthly limit from which its color warns */
@@ -80,22 +82,22 @@ const textOf = (m: Message): string => m.text ?? (m.parts || []).filter(p => p.t
 // ---- The list -----------------------------------------------------------------
 const groupOf = (value: string): string => {
   const days = (new Date().setHours(0, 0, 0, 0) - +new Date(value)) / 86400000;
-  return days <= 0 ? 'วันนี้' : days <= 1 ? 'เมื่อวาน' : days <= 7 ? '7 วันที่ผ่านมา' : 'เก่ากว่านั้น';
+  return days <= 0 ? tr('วันนี้', 'Today') : days <= 1 ? tr('เมื่อวาน', 'Yesterday') : days <= 7 ? tr('7 วันที่ผ่านมา', 'Last 7 days') : tr('เก่ากว่านั้น', 'Older');
 };
 const itemHtml = (c: ChatRow): string => `<div class="item${c.id === now.id ? ' is-active' : ''}${c.project ? ' is-in' : ''}" data-id="${c.id}">`
-  + `<button type="button" class="name" data-do="open" title="${esc(c.title)}">${c.state ? `<i class="dot is-${c.state}" title="${c.state === 'ask' ? 'รอคำตอบจากคุณ' : 'กำลังทำงาน'}"></i>` : ''}${esc(c.title)}</button>`
-  + `<button type="button" class="tool" data-do="rename" title="เปลี่ยนชื่อ">${icon('pencil')}</button><button type="button" class="tool" data-do="remove" title="ลบ">${icon('trash')}</button></div>`;
+  + `<button type="button" class="name" data-do="open" title="${esc(c.title)}">${c.state ? `<i class="dot is-${c.state}" title="${c.state === 'ask' ? tr('รอคำตอบจากคุณ', 'Waits for your answer') : tr('กำลังทำงาน', 'Working')}"></i>` : ''}${esc(c.title)}</button>`
+  + `<button type="button" class="tool" data-do="rename" title="${tr('เปลี่ยนชื่อ', 'Rename')}">${icon('pencil')}</button><button type="button" class="tool" data-do="remove" title="${tr('ลบ', 'Delete')}">${icon('trash')}</button></div>`;
 const projectHtml = (path: string, chats: ChatRow[]): string => {
   const open = unfolded.has(path) || !!found;
   const spent = state.spent[path];
   const waits = !open && (chats.some(c => c.state === 'ask') ? 'ask' : chats.some(c => c.state) ? 'run' : '');
   return `<div class="item is-project${path === now.project && !now.id ? ' is-active' : ''}" data-path="${esc(path)}">`
-    + `<button type="button" class="tool fold" data-do="fold" aria-expanded="${open}" title="แชตของ ${esc(nameOf(path))}">${icon('chevron')}</button>`
+    + `<button type="button" class="tool fold" data-do="fold" aria-expanded="${open}" title="${tr(`แชตของ ${esc(nameOf(path))}`, `Chats of ${esc(nameOf(path))}`)}">${icon('chevron')}</button>`
     + `<button type="button" class="name" data-do="project" title="${esc(path)}">${waits ? `<i class="dot is-${waits}"></i>` : ''}${esc(nameOf(path))}</button>`
-    + (spent?.total ? `<span class="spent" title="เดือนนี้ ${usd(spent.month)} · ทั้งหมด ${usd(spent.total)}">${usd(spent.total)}</span>` : '')
-    + `<button type="button" class="tool" data-do="project" title="แชตใหม่ในโปรเจ็คนี้">${icon('plus')}</button>`
-    + (projectOf(path) ? `<button type="button" class="tool" data-do="settings" title="ตั้งค่าโปรเจ็ค">${icon('settings')}</button>` : '') + '</div>'
-    + (open ? chats.map(itemHtml).join('') || '<p class="is-in">ยังไม่มีแชต</p>' : '');
+    + (spent?.total ? `<span class="spent" title="${tr(`เดือนนี้ ${usd(spent.month)} · ทั้งหมด ${usd(spent.total)}`, `This month ${usd(spent.month)} · in all ${usd(spent.total)}`)}">${usd(spent.total)}</span>` : '')
+    + `<button type="button" class="tool" data-do="project" title="${tr('แชตใหม่ในโปรเจ็คนี้', 'New chat in this project')}">${icon('plus')}</button>`
+    + (projectOf(path) ? `<button type="button" class="tool" data-do="settings" title="${tr('ตั้งค่าโปรเจ็ค', 'Project settings')}">${icon('settings')}</button>` : '') + '</div>'
+    + (open ? chats.map(itemHtml).join('') || `<p class="is-in">${tr('ยังไม่มีแชต', 'No chats yet')}</p>` : '');
 };
 /** Those on the list and those only a chat knows, the one with the latest chat first */
 const projectPaths = (): string[] => {
@@ -108,10 +110,10 @@ const projectPaths = (): string[] => {
 const drawList = (): void => {
   const chats = found ? state.chats.filter(c => found!.has(c.id)) : state.chats;
   const paths = projectPaths().filter(path => !found || chats.some(c => c.project === path));
-  let html = found && !chats.length ? '<p>ไม่พบแชตที่มีคำนี้</p>' : '';
+  let html = found && !chats.length ? `<p>${tr('ไม่พบแชตที่มีคำนี้', 'No chat has these words')}</p>` : '';
   if (!found || paths.length) {
-    html += `<h2>โปรเจ็ค${found ? '' : `<button type="button" class="tool" data-do="add" title="เพิ่มโปรเจ็ค">${icon('plus')}</button>`}</h2>`
-      + (paths.map(path => projectHtml(path, chats.filter(c => c.project === path))).join('') || '<p>เพิ่มโฟลเดอร์ในเครื่องนี้ แล้ว AI จะทำงานกับไฟล์จริงในนั้น</p>');
+    html += `<h2>${tr(`โปรเจ็ค${found ? '' : `<button type="button" class="tool" data-do="add" title="เพิ่มโปรเจ็ค">${icon('plus')}</button>`}`, `Projects${found ? '' : `<button type="button" class="tool" data-do="add" title="Add a project">${icon('plus')}</button>`}`)}</h2>`
+      + (paths.map(path => projectHtml(path, chats.filter(c => c.project === path))).join('') || `<p>${tr('เพิ่มโฟลเดอร์ในเครื่องนี้ แล้ว AI จะทำงานกับไฟล์จริงในนั้น', 'Add a folder of this computer, and the AI works with the real files in it')}</p>`);
   }
   let group = '';
   for (const c of chats.filter(chat => !chat.project)) {
@@ -122,20 +124,20 @@ const drawList = (): void => {
   }
   $('list').innerHTML = html;
   const row = state.chats.find(c => c.id === now.id);
-  $('title').textContent = (now.project ? nameOf(now.project) + ' · ' : '') + (row ? row.title : 'แชตใหม่');
+  $('title').textContent = (now.project ? nameOf(now.project) + ' · ' : '') + (row ? row.title : tr('แชตใหม่', 'New chat'));
   drawFoot();
 };
 const drawFoot = (): void => {
   const all = Object.values(state.spent);
   const month = all.reduce((sum, s) => sum + s.month, 0);
   const {limit} = state.settings;
-  $('month').textContent = `เดือนนี้ ${usd(month)}${limit ? ` จาก $${limit}` : ''}`;
-  $('month').title = `ค่าใช้จ่าย AI ทั้งหมด ${usd(all.reduce((sum, s) => sum + s.total, 0))} · กดเพื่อดูรายละเอียดและตั้งวงเงิน`;
+  $('month').textContent = tr(`เดือนนี้ ${usd(month)}${limit ? ` จาก $${limit}` : ''}`, `This month ${usd(month)}${limit ? ` of $${limit}` : ''}`);
+  $('month').title = tr(`ค่าใช้จ่าย AI ทั้งหมด ${usd(all.reduce((sum, s) => sum + s.total, 0))} · กดเพื่อดูรายละเอียดและตั้งวงเงิน`, `All AI costs ${usd(all.reduce((sum, s) => sum + s.total, 0))} · click for details and a limit`);
   $('month').className = !limit || month < limit * NEAR ? '' : month < limit ? 'is-near' : 'is-over';
   const {folder, last, error} = state.backup;
   const late = !!folder && !!error && (!last || +new Date() - +new Date(last) > LATE_MS);
   $('late').hidden = !late;
-  $('late').textContent = last ? `ยังไม่ได้สำรองข้อมูลตั้งแต่ ${new Date(last).toLocaleDateString('th-TH', {day: 'numeric', month: 'short'})}` : 'สำรองข้อมูลไม่สำเร็จ';
+  $('late').textContent = last ? tr(`ยังไม่ได้สำรองข้อมูลตั้งแต่ ${new Date(last).toLocaleDateString(locale(), {day: 'numeric', month: 'short'})}`, `No backup since ${new Date(last).toLocaleDateString(locale(), {day: 'numeric', month: 'short'})}`) : tr('สำรองข้อมูลไม่สำเร็จ', 'The backup did not work');
   $('late').title = error;
 };
 const listed = (chat: ChatRow): void => {
@@ -148,19 +150,19 @@ const nodes = new WeakMap<Element, Message>();
 const messageHtml = (m: Message, isLast: boolean): string => {
   const tool = (what: string, name: Icon, title: string): string => `<button type="button" class="tool" data-do="${what}" title="${title}">${icon(name)}</button>`;
   if (m.role === 'user') {
-    return attachedHtml(m.files) + (m.text ? `<div class="bubble">${esc(m.text === COMPACT ? 'ย่อแชตนี้' : m.text)}</div>` : '')
-      + `<div class="acts">${tool('copy', 'copy', 'คัดลอก')}${now.project ? tool('undo', 'undo', 'ย้อนกลับไปก่อนข้อความนี้') : tool('edit', 'pencil', 'แก้ไขแล้วถามใหม่')}</div>`;
+    return attachedHtml(m.files) + (m.text ? `<div class="bubble">${esc(m.text === COMPACT ? tr('ย่อแชตนี้', 'Shorten this chat') : m.text)}</div>` : '')
+      + `<div class="acts">${tool('copy', 'copy', tr('คัดลอก', 'Copy'))}${now.project ? tool('undo', 'undo', tr('ย้อนกลับไปก่อนข้อความนี้', 'Go back to before this message')) : tool('edit', 'pencil', tr('แก้ไขแล้วถามใหม่', 'Edit and ask again'))}</div>`;
   }
-  return `<div class="work"></div><div class="acts${isLast ? ' is-last' : ''}">${tool('copy', 'copy', 'คัดลอก')}${tool('save', 'download', 'บันทึกเป็น PDF Word หรือ Markdown')}${isLast && !now.project ? tool('retry', 'refresh', 'ตอบใหม่') : ''}`
-    + (isLast && now.project && edited() ? `<button type="button" class="tool is-named" data-do="review" title="${esc(reviewTitle())}">${icon('review')}ตรวจงาน</button>` : '')
+  return `<div class="work"></div><div class="acts${isLast ? ' is-last' : ''}">${tool('copy', 'copy', tr('คัดลอก', 'Copy'))}${tool('save', 'download', tr('บันทึกเป็น PDF Word หรือ Markdown', 'Save as PDF, Word or Markdown'))}${isLast && !now.project ? tool('retry', 'refresh', tr('ตอบใหม่', 'Answer again')) : ''}`
+    + (isLast && now.project && edited() ? `<button type="button" class="tool is-named" data-do="review" title="${esc(reviewTitle())}">${tr(`${icon('review')}ตรวจงาน`, `${icon('review')}Check the work`)}</button>` : '')
     + `<span>${esc([m.model && modelName(m.model), m.cost ? '$' + m.cost.toFixed(m.cost < 0.01 ? 5 : 3) : ''].filter(Boolean).join(' · '))}</span></div>`;
 };
 /** Whether files were changed after the last review */
 const edited = (): boolean => {
-  const last = now.messages.findLastIndex(m => m.text === REVIEW);
+  const last = now.messages.findLastIndex(m => (REVIEWS as readonly (string | undefined)[]).includes(m.text));
   return now.messages.slice(last + 2).some(m => m.parts?.some(p => p.kind === 'edit' && p.state === 'ok')); // what the review itself led to is done
 };
-const reviewTitle = (): string => `ให้ AI อีกตัวที่ไม่เห็นแชตนี้ ตรวจงานด้วยสายตาใหม่ แล้วแก้ข้อที่ผิดจริง · ตรวจด้วย ${modelName(state.settings.reviewer || state.settings.model)}`;
+const reviewTitle = (): string => tr(`ให้ AI อีกตัวที่ไม่เห็นแชตนี้ ตรวจงานด้วยสายตาใหม่ แล้วแก้ข้อที่ผิดจริง · ตรวจด้วย ${modelName(state.settings.reviewer || state.settings.model)}`, `Another AI that does not see this chat checks the work with fresh eyes, then what is really wrong is fixed · Checked by ${modelName(state.settings.reviewer || state.settings.model)}`);
 const follow = (): void => {
   if (stick) scroller.scrollTop = scroller.scrollHeight;
 };
@@ -179,11 +181,11 @@ const drawLog = (): void => {
     drawLive();
   }
   const last = now.live ? null : now.messages.at(-1);
-  const problem = now.error || last?.error || (last?.cut ? 'คำตอบนี้ยังไม่จบ' : last?.role === 'user' && !editing ? 'คำถามนี้ยังไม่ได้รับคำตอบ' : '');
+  const problem = now.error || last?.error || (last?.cut ? tr('คำตอบนี้ยังไม่จบ', 'This answer is not finished') : last?.role === 'user' && !editing ? tr('คำถามนี้ยังไม่ได้รับคำตอบ', 'This question has no answer yet') : '');
   if (problem) {
     log.insertAdjacentHTML('beforeend', `<div class="problem"><span>${esc(problem)}</span>`
-      + (last?.cut ? '<button type="button" class="btn" data-do="resume">ทำต่อ</button>' : '')
-      + (now.project && last?.cut ? '' : '<button type="button" class="btn" data-do="retry">ลองใหม่</button>') + '</div>');
+      + (last?.cut ? `<button type="button" class="btn" data-do="resume">${tr('ทำต่อ', 'Go on')}</button>` : '')
+      + (now.project && last?.cut ? '' : `<button type="button" class="btn" data-do="retry">${tr('ลองใหม่', 'Try again')}</button>`) + '</div>');
   }
   document.body.classList.toggle('is-empty', !now.messages.length && !now.live);
   offerPreviews();
@@ -205,9 +207,9 @@ const paint = (): void => {
 
 // ---- The box --------------------------------------------------------------------
 const folderNotes = (folder: FolderLook, isNew: boolean): string[] => [
-  folder.uploads ? 'ถ้าเปิดโปรเจ็คนี้ใน VS Code อยู่ ไฟล์ที่ AI แก้จะถูกอัปโหลดขึ้นเซิร์ฟเวอร์จริงเองทันที' : '',
-  isNew && folder.exists && !folder.git ? 'โฟลเดอร์นี้ไม่ได้ใช้ git สิ่งที่คำสั่งแก้หรือลบจะเรียกคืนไม่ได้' : '',
-  isNew && folder.settings ? 'โฟลเดอร์นี้มีค่าตั้งของ Claude Code เอง (.claude/settings.json) ซึ่งอนุญาตให้รันคำสั่งโดยไม่ถามได้ ใช้เฉพาะเมื่อไว้ใจที่มา' : ''
+  folder.uploads ? tr('ถ้าเปิดโปรเจ็คนี้ใน VS Code อยู่ ไฟล์ที่ AI แก้จะถูกอัปโหลดขึ้นเซิร์ฟเวอร์จริงเองทันที', 'If this project is open in VS Code, the files that the AI edits go to the live server at once') : '',
+  isNew && folder.exists && !folder.git ? tr('โฟลเดอร์นี้ไม่ได้ใช้ git สิ่งที่คำสั่งแก้หรือลบจะเรียกคืนไม่ได้', 'This folder does not use git: what commands change or delete cannot be brought back') : '',
+  isNew && folder.settings ? tr('โฟลเดอร์นี้มีค่าตั้งของ Claude Code เอง (.claude/settings.json) ซึ่งอนุญาตให้รันคำสั่งโดยไม่ถามได้ ใช้เฉพาะเมื่อไว้ใจที่มา', 'This folder has its own Claude Code settings (.claude/settings.json), which can allow commands without asking. Use it only if you trust where it comes from') : ''
 ].filter(Boolean);
 /** While the AI works, what is written goes to it too */
 const drawSend = (): void => {
@@ -216,15 +218,15 @@ const drawSend = (): void => {
   $('stop').hidden = !now.live;
   send.hidden = !!now.live && empty;
   send.disabled = empty || !!reading.length;
-  send.title = now.live ? 'ส่งให้ AI อ่านระหว่างทำงาน (Enter)' : 'ส่ง (Enter)';
+  send.title = now.live ? tr('ส่งให้ AI อ่านระหว่างทำงาน (Enter)', 'Send it to the AI while it works (Enter)') : tr('ส่ง (Enter)', 'Send (Enter)');
 };
 const drawBox = (): void => {
   const project = projectOf(now.project);
   const working = !!now.live;
   drawSend();
   $('editing').hidden = !editing;
-  $('files').innerHTML = files.map((f, i) => `<span class="file">${f.kind === 'image' ? `<img src="files/${esc(f.name)}" alt="">` : icon('file')}${esc(f.title)}<button type="button" class="tool" data-remove="${i}" title="เอาออก">${icon('x')}</button></span>`).join('')
-    + reading.map(name => `<span class="file is-reading"><span class="dots"><i></i><i></i><i></i></span>กำลังอ่าน ${esc(name)}</span>`).join('');
+  $('files').innerHTML = files.map((f, i) => `<span class="file">${f.kind === 'image' ? `<img src="files/${esc(f.name)}" alt="">` : icon('file')}${esc(f.title)}<button type="button" class="tool" data-remove="${i}" title="${tr('เอาออก', 'Remove')}">${icon('x')}</button></span>`).join('')
+    + reading.map(name => `<span class="file is-reading"><span class="dots"><i></i><i></i><i></i></span>${tr(`กำลังอ่าน ${esc(name)}`, `Reading ${esc(name)}`)}</span>`).join('');
   modeSelect.innerHTML = (now.project ? WORK : TALK).map(m => `<option value="${m}">${MODES[m]}</option>`).join('');
   modeSelect.value = now.mode;
   const {model} = state.settings;
@@ -232,11 +234,11 @@ const drawBox = (): void => {
   const inside = !!now.project;
   const full = working ? 0 : now.messages.findLast(m => m.role === 'assistant')?.full || 0;
   $('full').hidden = full < SHOW_FULL;
-  $('full').textContent = `ความจำแชต ${full}%`;
-  $('full').title = 'เมื่อเต็ม ส่วนต้นของแชตจะถูกย่อเป็นสรุปเอง กดเพื่อย่อตอนนี้ คำตอบต่อไปจะถูกลงและเร็วขึ้น แต่ AI จะจำรายละเอียดได้น้อยลง';
-  $('hello').textContent = inside ? `จะทำอะไรใน ${nameOf(now.project)} ดี` : 'วันนี้ให้ช่วยเรื่องอะไรดี';
-  input.placeholder = working ? 'พิมพ์บอกเพิ่มระหว่างที่ AI ทำงานได้' : inside ? 'บอกสิ่งที่อยากให้ทำ' : 'ถามอะไรก็ได้';
-  const notes = !inside ? [] : !project ? ['โฟลเดอร์นี้ไม่ได้อยู่ในรายการโปรเจ็คแล้ว เพิ่มกลับเข้ามาก่อนจึงจะทำต่อได้'] : !project.exists ? ['ไม่พบโฟลเดอร์ของโปรเจ็คนี้แล้ว'] : folderNotes(project, !now.messages.length);
+  $('full').textContent = tr(`ความจำแชต ${full}%`, `Chat memory ${full}%`);
+  $('full').title = tr('เมื่อเต็ม ส่วนต้นของแชตจะถูกย่อเป็นสรุปเอง กดเพื่อย่อตอนนี้ คำตอบต่อไปจะถูกลงและเร็วขึ้น แต่ AI จะจำรายละเอียดได้น้อยลง', 'When it is full, the start of the chat becomes a summary by itself. Click to do that now: the next answers get cheaper and faster, but the AI remembers fewer details');
+  $('hello').textContent = inside ? tr(`จะทำอะไรใน ${nameOf(now.project)} ดี`, `What shall we do in ${nameOf(now.project)}?`) : tr('วันนี้ให้ช่วยเรื่องอะไรดี', 'What can I help you with today?');
+  input.placeholder = working ? tr('พิมพ์บอกเพิ่มระหว่างที่ AI ทำงานได้', 'You can add something while the AI works') : inside ? tr('บอกสิ่งที่อยากให้ทำ', 'Say what you want done') : tr('ถามอะไรก็ได้', 'Ask anything');
+  const notes = !inside ? [] : !project ? [tr('โฟลเดอร์นี้ไม่ได้อยู่ในรายการโปรเจ็คแล้ว เพิ่มกลับเข้ามาก่อนจึงจะทำต่อได้', 'This folder is no longer on the list of projects. Add it again to go on')] : !project.exists ? [tr('ไม่พบโฟลเดอร์ของโปรเจ็คนี้แล้ว', 'The folder of this project is gone')] : folderNotes(project, !now.messages.length);
   $('note').hidden = !notes.length;
   $('note').innerHTML = notes.map(esc).join('<br>');
   $('save_chat').hidden = !now.messages.length;
@@ -245,9 +247,10 @@ const drawBox = (): void => {
   $('top').querySelectorAll<HTMLElement>('[data-tool], .gap').forEach(b => (b.hidden = !project?.exists));
   if (!project?.exists) tools.close();
   $('suggest').innerHTML = (inside ? WORK_IDEAS : IDEAS).map(text => `<button type="button">${text}</button>`).join('');
-  $('projects').innerHTML = inside ? '' : '<span>ทำงานกับไฟล์จริง:</span>' + projectPaths().filter(projectOf).slice(0, 4).map(path => `<button type="button" data-path="${esc(path)}" title="${esc(path)}">${icon('folder')}${esc(nameOf(path))}</button>`).join('')
-    + `<button type="button" data-path="">${icon('plus')}เพิ่มโปรเจ็ค</button>`;
+  $('projects').innerHTML = inside ? '' : `<span>${tr('ทำงานกับไฟล์จริง:', 'Work with real files:')}</span>` + projectPaths().filter(projectOf).slice(0, 4).map(path => `<button type="button" data-path="${esc(path)}" title="${esc(path)}">${icon('folder')}${esc(nameOf(path))}</button>`).join('')
+    + `<button type="button" data-path="">${tr(`${icon('plus')}เพิ่มโปรเจ็ค`, `${icon('plus')}Add a project`)}</button>`;
   $('welcome').hidden = state.ready;
+  if ($('box').hidden && state.ready) requestAnimationFrame(grow); // what is hidden has no height
   $('box').hidden = !state.ready;
 };
 const grow = (): void => {
@@ -275,20 +278,20 @@ const keep = async (title: string, data: Uint8Array): Promise<void> => {
   if (kept.note) toast(kept.note, 'error');
 };
 const attachPdf = async (file: File): Promise<void> => {
-  if (file.size > 50_000_000) throw new Error(`${file.name}: PDF ใหญ่เกินไป (ไม่เกิน 50 MB)`);
+  if (file.size > 50_000_000) throw new Error(tr(`${file.name}: PDF ใหญ่เกินไป (ไม่เกิน 50 MB)`, `${file.name}: this PDF is too large (50 MB at most)`));
   const {readPdf} = await import('./pdf.ts');
   const data = new Uint8Array(await file.arrayBuffer());
   const pdf = await readPdf(data, await call('pdfText', {data})).catch((e: Error) => {
     throw new Error(`${file.name}: ${e.message}`);
   });
-  const text = pdf.text + (pdf.left.length ? `[ไม่ได้แนบหน้า ${pdf.left.join(', ')} เพราะยาวเกินไป]\n` : '');
+  const text = pdf.text + (pdf.left.length ? `${tr(`[ไม่ได้แนบหน้า ${pdf.left.join(', ')} เพราะยาวเกินไป]`, `[Pages ${pdf.left.join(', ')} are left out: too long]`)}\n` : '');
   if (text) await keep(file.name, new TextEncoder().encode(text));
-  for (const {page, data} of pdf.pictures) await keep(`${file.name} หน้า ${page}.jpg`, new Uint8Array(await data.arrayBuffer()));
-  if (pdf.left.length) toast(`${file.name}: แนบได้ ${pdf.pages - pdf.left.length} จาก ${pdf.pages} หน้า เพราะยาวเกินไป`, 'error');
+  for (const {page, data} of pdf.pictures) await keep(tr(`${file.name} หน้า ${page}.jpg`, `${file.name} page ${page}.jpg`), new Uint8Array(await data.arrayBuffer()));
+  if (pdf.left.length) toast(tr(`${file.name}: แนบได้ ${pdf.pages - pdf.left.length} จาก ${pdf.pages} หน้า เพราะยาวเกินไป`, `${file.name}: attached ${pdf.pages - pdf.left.length} of ${pdf.pages} pages, the rest is too long`), 'error');
 };
 const attach = async (list: Iterable<File>): Promise<void> => {
   for (const file of list) {
-    const name = file.name || 'รูปที่วาง';
+    const name = file.name || tr('รูปที่วาง', 'Pasted picture');
     reading.push(name);
     drawBox();
     try {
@@ -307,7 +310,7 @@ const smaller = async (file: File): Promise<Blob> => {
   if (!file.type.startsWith('image/') || /^image\/(gif|svg\+xml)$/.test(file.type)) return file;
   const known = /^image\/(png|jpeg|webp)$/.test(file.type);
   const picture = await createImageBitmap(file).catch(() => {
-    throw new Error(`${file.name}: เปิดรูปชนิดนี้ไม่ได้ บันทึกเป็น PNG หรือ JPEG ก่อน`);
+    throw new Error(tr(`${file.name}: เปิดรูปชนิดนี้ไม่ได้ บันทึกเป็น PNG หรือ JPEG ก่อน`, `${file.name}: this kind of picture cannot be opened. Save it as PNG or JPEG first`));
   });
   const scale = Math.min(1, MAX / Math.max(picture.width, picture.height));
   if (scale === 1 && known) return file;
@@ -330,7 +333,7 @@ const send = async (text = input.value.trim(), attached = files): Promise<void> 
   if (reading.length || (!text && !attached.length)) return;
   const chat = now;
   if (attached.some(f => f.kind === 'image') && !seesPictures()) {
-    throw new Error('โมเดลนี้ดูรูปไม่ได้ เลือกโมเดลอื่น หรือเอารูปออกก่อน');
+    throw new Error(tr('โมเดลนี้ดูรูปไม่ได้ เลือกโมเดลอื่น หรือเอารูปออกก่อน', 'This model cannot see pictures. Choose another one, or remove the pictures first'));
   }
   if (chat.live) {
     if (await call('say', {id: chat.id, text, files: attached})) {
@@ -372,10 +375,10 @@ const undo = async (m: Message): Promise<void> => {
   const chat = now;
   if (chat.live) return;
   const plan = await call('rewind', {id: chat.id, turn: m.turn, dry: true});
-  const back = plan.files.length ? `ไฟล์เหล่านี้จะกลับเป็นแบบก่อนข้อความนี้ การแก้ในไฟล์หลังจากนั้นหายทั้งหมด รวมที่คุณแก้เอง: ${plan.files.join(', ')}` : 'ไม่มีไฟล์ที่ต้องย้อน';
-  if (!await confirm('ย้อนกลับไปก่อนข้อความนี้', `ข้อความนี้และทุกอย่างหลังจากนี้จะถูกลบออกจากแชต commit ที่ทำไปแล้วและสิ่งที่คำสั่งเปลี่ยนไปจะไม่ถูกย้อน ${back}`, 'ย้อนกลับ', true)) return;
+  const back = plan.files.length ? tr(`ไฟล์เหล่านี้จะกลับเป็นแบบก่อนข้อความนี้ การแก้ในไฟล์หลังจากนั้นหายทั้งหมด รวมที่คุณแก้เอง: ${plan.files.join(', ')}`, `These files go back to what they were before this message. Everything changed in them since then is lost, also what you changed yourself: ${plan.files.join(', ')}`) : tr('ไม่มีไฟล์ที่ต้องย้อน', 'No files have to go back');
+  if (!await confirm(tr('ย้อนกลับไปก่อนข้อความนี้', 'Go back to before this message'), tr(`ข้อความนี้และทุกอย่างหลังจากนี้จะถูกลบออกจากแชต commit ที่ทำไปแล้วและสิ่งที่คำสั่งเปลี่ยนไปจะไม่ถูกย้อน ${back}`, `This message and everything after it is deleted from the chat. Commits, and what commands have changed, stay as they are. ${back}`), tr('ย้อนกลับ', 'Go back'), true)) return;
   const done = await call('rewind', {id: chat.id, turn: m.turn, dry: false});
-  if (done.skipped) toast(`จำนวนไฟล์ที่ย้อนไม่ได้: ${done.skipped}`, 'error');
+  if (done.skipped) toast(tr(`จำนวนไฟล์ที่ย้อนไม่ได้: ${done.skipped}`, `Files that could not go back: ${done.skipped}`), 'error');
   chat.messages.length = chat.messages.indexOf(m);
   chat.error = '';
   if (!chat.messages.length) {
@@ -398,7 +401,7 @@ const answer = async (card: Element, what: string): Promise<void> => {
     const chosen = [...set.querySelectorAll<HTMLInputElement>(':checked')].map(box => box.value).concat(set.querySelector<HTMLInputElement>('.other')!.value.trim() || []);
     if (chosen.length) answers[set.dataset.question!] = chosen.join(', ');
   });
-  if (what === 'allow' && live.ask.kind === 'question' && !Object.keys(answers).length) throw new Error('เลือกคำตอบก่อน');
+  if (what === 'allow' && live.ask.kind === 'question' && !Object.keys(answers).length) throw new Error(tr('เลือกคำตอบก่อน', 'Choose an answer first'));
   const buttons = card.querySelectorAll('button');
   buttons.forEach(b => (b.disabled = true));
   const reply: Reply = {ask: live.ask.id, allow: what !== 'deny', always: what === 'always', edits: what === 'edits', reason: what === 'deny' ? card.querySelector<HTMLInputElement>('.reason')?.value : '', answers};
@@ -503,14 +506,14 @@ const editProject = async (project: Project | null, folder?: string): Promise<vo
   const spent = state.spent[path] || {month: 0, total: 0};
   const mode = project?.mode || 'acceptEdits';
   const saved = await ask<Project>({
-    title: project ? 'ตั้งค่าโปรเจ็ค' : 'เพิ่มโปรเจ็ค',
-    ok: project ? 'บันทึก' : 'เพิ่มโปรเจ็ค',
-    extra: project ? '<button type="button" class="btn" data-extra>เอาออกจากรายการ</button>' : '',
+    title: project ? tr('ตั้งค่าโปรเจ็ค', 'Project settings') : tr('เพิ่มโปรเจ็ค', 'Add a project'),
+    ok: project ? tr('บันทึก', 'Save') : tr('เพิ่มโปรเจ็ค', 'Add a project'),
+    extra: project ? `<button type="button" class="btn" data-extra>${tr('เอาออกจากรายการ', 'Remove from the list')}</button>` : '',
     body: `<p class="path">${esc(path)}</p>${folderNotes((project || picked)!, true).map(n => `<p class="warning">${esc(n)}</p>`).join('')}`
-      + `<label>ชื่อ<input name="name" maxlength="100" value="${esc(project?.name || picked!.name)}" autofocus></label>`
-      + `<label>สิทธิ์ของแชตใหม่<select name="mode">${WORK.map(m => `<option value="${m}"${m === mode ? ' selected' : ''}>${MODES[m]}</option>`).join('')}</select></label>`
-      + `<label>ที่อยู่เว็บ (ไม่บังคับ)<input name="url" type="text" maxlength="500" placeholder="http://" value="${esc(project?.url)}"></label>`
-      + (project ? `<p class="comment">ค่าใช้จ่าย AI เดือนนี้ ${usd(spent.month)} · ทั้งหมด ${usd(spent.total)} รวมคำตอบที่กดหยุดหรือย้อนกลับ และแชตที่ลบไปแล้ว</p>` : ''),
+      + `<label>${tr('ชื่อ', 'Name')}<input name="name" maxlength="100" value="${esc(project?.name || picked!.name)}" autofocus></label>`
+      + `<label>${tr('สิทธิ์ของแชตใหม่', 'Rights of new chats')}<select name="mode">${WORK.map(m => `<option value="${m}"${m === mode ? ' selected' : ''}>${MODES[m]}</option>`).join('')}</select></label>`
+      + `<label>${tr('ที่อยู่เว็บ (ไม่บังคับ)', 'Address of the website (optional)')}<input name="url" type="text" maxlength="500" placeholder="http://" value="${esc(project?.url)}"></label>`
+      + (project ? `<p class="comment">${tr(`ค่าใช้จ่าย AI เดือนนี้ ${usd(spent.month)} · ทั้งหมด ${usd(spent.total)} รวมคำตอบที่กดหยุดหรือย้อนกลับ และแชตที่ลบไปแล้ว`, `AI costs this month ${usd(spent.month)} · in all ${usd(spent.total)}, including answers that were stopped or taken back, and deleted chats`)}</p>` : ''),
     read: form => {
       const data = new FormData(form);
       return call('saveProject', {path, name: String(data.get('name')), mode: data.get('mode') as Mode, url: String(data.get('url'))});
@@ -518,7 +521,7 @@ const editProject = async (project: Project | null, folder?: string): Promise<vo
     ready: (form, close) => form.querySelector('[data-extra]')?.addEventListener('click', () => {
       close(null);
       run((async () => {
-        if (!await confirm('เอาออกจากรายการ', 'เอาโปรเจ็คนี้ออกจากรายการหรือไม่ ไฟล์และแชตของโปรเจ็คยังอยู่ครบ', 'เอาออก')) return;
+        if (!await confirm(tr('เอาออกจากรายการ', 'Remove from the list'), tr('เอาโปรเจ็คนี้ออกจากรายการหรือไม่ ไฟล์และแชตของโปรเจ็คยังอยู่ครบ', 'Remove this project from the list? Its files and chats stay.'), tr('เอาออก', 'Remove'))) return;
         await call('removeProject', {path});
         state.projects = state.projects.filter(p => p.path !== path);
         if (now.project === path && !now.id) blank();
@@ -547,7 +550,35 @@ const openFolder = async (): Promise<void> => {
 kit.onFolder(() => run(openFolder()));
 
 // ---- Models and settings ------------------------------------------------------------
+/** What is on the screen, for the window that starts again in another language */
+interface Back {
+  chat: string;
+  project: string;
+  mode: Mode;
+  text: string;
+  files: Attachment[];
+  editing: number;
+  settings: boolean;
+}
+const goBack = async (): Promise<void> => {
+  const back: Back | null = JSON.parse(sessionStorage.getItem('back') || 'null');
+  sessionStorage.removeItem('back');
+  if (!back) return;
+  if (back.chat) await open(back.chat);
+  else blank(back.project);
+  now.mode = back.mode;
+  editing = now.messages[back.editing] || null;
+  files = back.files;
+  drawLog();
+  fill(back.text);
+  drawBox();
+  if (back.settings) settings();
+};
 const saveSettings = async (change: Partial<Settings>): Promise<void> => {
+  if (change.language) {
+    if (tools.unsaved && !await confirm(tr('ยังไม่ได้บันทึก', 'Not saved'), tr('เปลี่ยนภาษาแล้วหน้าต่างจะเริ่มใหม่ การแก้ในไฟล์ที่ยังไม่ได้บันทึกจะหาย', 'The window starts again in the other language. Changes in files that are not saved are lost.'), tr('ทิ้งการแก้', 'Discard the changes'), true)) return;
+    sessionStorage.setItem('back', JSON.stringify({chat: now.id, project: now.project, mode: now.mode, text: input.value, files, editing: editing ? now.messages.indexOf(editing) : -1, settings: !!document.querySelector('dialog.is-settings')} satisfies Back));
+  }
   state.settings = await call('settings', change);
   drawBox();
   drawFoot();
@@ -579,18 +610,20 @@ const picker = new Picker({
 const settings = (section?: Section): void => openSettings({call, run, state: () => state, save: saveSettings, changed: providersChanged, modelName, projectName: nameOf}, section);
 const drawWelcome = (): void => {
   const local = providers.find(p => p.local && p.count);
-  $('welcome').innerHTML = '<p>วางคีย์ OpenRouter เพื่อเริ่มใช้ คีย์เดียวคุยได้กับหลายร้อยโมเดล และเก็บไว้ในเครื่องนี้เท่านั้น <a href="https://openrouter.ai/keys" target="_blank">สร้างคีย์</a></p>'
-    + '<form><input type="password" name="key" autocomplete="off" placeholder="sk-or-…" aria-label="คีย์ OpenRouter"><button class="btn is-main">เริ่มใช้</button></form>'
-    + `<p class="row"><button type="button" class="btn" data-do="others">ใช้คีย์ของเจ้าอื่น</button>${local ? `<button type="button" class="btn" data-do="local">ใช้โมเดลในเครื่องนี้ (${esc(local.name)} ${local.count} โมเดล)</button>` : ''}</p>`;
+  const [other, itsName] = language() === 'th' ? ['en', 'English'] as const : ['th', 'ภาษาไทย'] as const;
+  $('welcome').innerHTML = `<p>${tr('วางคีย์ OpenRouter เพื่อเริ่มใช้ คีย์เดียวคุยได้กับหลายร้อยโมเดล และเก็บไว้ในเครื่องนี้เท่านั้น', 'Paste an OpenRouter key to start. One key works with hundreds of models, and it stays on this computer.')} <a href="https://openrouter.ai/keys" target="_blank">${tr('สร้างคีย์', 'Get a key')}</a></p>`
+    + `<form><input type="password" name="key" autocomplete="off" placeholder="sk-or-…" aria-label="${tr('คีย์ OpenRouter', 'OpenRouter key')}"><button class="btn is-main">${tr('เริ่มใช้', 'Start')}</button></form>`
+    + `<p class="row"><button type="button" class="btn" data-do="others">${tr('ใช้คีย์ของเจ้าอื่น', 'Use a key of another provider')}</button>${local ? `<button type="button" class="btn" data-do="local">${tr(`ใช้โมเดลในเครื่องนี้ (${esc(local.name)} ${local.count} โมเดล)`, `Use a model on this computer (${esc(local.name)}: ${many(local.count, 'model')})`)}</button>` : ''}<span class="grow"></span><button type="button" class="link" data-do="language" lang="${other}">${itsName}</button></p>`;
   $('welcome').querySelector('form')!.addEventListener('submit', e => {
     e.preventDefault();
     const key = String(new FormData(e.target as HTMLFormElement).get('key')).trim();
     run((async () => {
-      if (!key) throw new Error('วางคีย์ก่อน');
+      if (!key) throw new Error(tr('วางคีย์ก่อน', 'Paste a key first'));
       await providersChanged(await call('saveProvider', {id: 'openrouter', key}));
       input.focus();
     })());
   });
+  $('welcome').querySelector<HTMLElement>('[data-do=language]')!.onclick = () => run(saveSettings({language: other}));
   $('welcome').querySelector<HTMLElement>('[data-do=others]')!.onclick = () => settings('providers');
   $('welcome').querySelector<HTMLElement>('[data-do=local]')?.addEventListener('click', () => run(choose(bestOf(models, local!.id)!.id).then(() => providersChanged())));
 };
@@ -598,15 +631,15 @@ const drawWelcome = (): void => {
 /** A picture as large as the window, with what can be done with it */
 const showPicture = async (name: string, title: string, file = ''): Promise<void> => {
   await ask({
-    title: title || 'รูป', wide: true, body: `<img class="picture" src="files/${esc(name)}" alt="${esc(title)}">${file ? `<p class="path">${esc(file)}</p>` : ''}`,
-    extra: `<button type="button" class="btn" data-save>บันทึกรูป</button><button type="button" class="btn" data-use>แนบถาม AI</button>${file ? '<button type="button" class="btn" data-folder>เปิดโฟลเดอร์</button>' : ''}`,
+    title: title || tr('รูป', 'Picture'), wide: true, body: `<img class="picture" src="files/${esc(name)}" alt="${esc(title)}">${file ? `<p class="path">${esc(file)}</p>` : ''}`,
+    extra: `<button type="button" class="btn" data-save>${tr('บันทึกรูป', 'Save the picture')}</button><button type="button" class="btn" data-use>${tr('แนบถาม AI', 'Ask the AI about it')}</button>${file ? `<button type="button" class="btn" data-folder>${tr('เปิดโฟลเดอร์', 'Open the folder')}</button>` : ''}`,
     ready: (form, close) => {
-      form.querySelector<HTMLElement>('[data-save]')!.onclick = () => run(call('savePicture', {name, title}).then(at => at && toast(`บันทึกแล้วที่ ${at}`)));
+      form.querySelector<HTMLElement>('[data-save]')!.onclick = () => run(call('savePicture', {name, title}).then(at => at && toast(tr(`บันทึกแล้วที่ ${at}`, `Saved: ${at}`))));
       form.querySelector<HTMLElement>('[data-folder]')?.addEventListener('click', () => run(call('openPath', {path: file, how: 'folder'})));
       const use = form.querySelector<HTMLElement>('[data-use]')!;
       use.hidden = name.endsWith('.svg');
       use.onclick = () => {
-        if (!files.some(f => f.name === name)) files.push({name, title: title || 'รูป', kind: 'image'});
+        if (!files.some(f => f.name === name)) files.push({name, title: title || tr('รูป', 'Picture'), kind: 'image'});
         close(null);
         drawBox();
         input.focus();
@@ -629,12 +662,12 @@ const printable = (text: string): string => {
 };
 const saveFile = async (name: string, list: Message[]): Promise<void> => {
   const whole = list.length > 1;
-  const told = (m: Message): string => (!whole ? textOf(m) : (m.parts || []).filter(p => p.type === 'text' || p.type === 'said').map(p => (p.type === 'said' ? `> **บอกเพิ่ม:** ${p.text!.replace(/\n/g, '\n> ')}` : p.text)).join('\n\n'));
+  const told = (m: Message): string => (!whole ? textOf(m) : (m.parts || []).filter(p => p.type === 'text' || p.type === 'said').map(p => (p.type === 'said' ? `> ${tr(`**บอกเพิ่ม:** ${p.text!.replace(/\n/g, '\n> ')}`, `**Added:** ${p.text!.replace(/\n/g, '\n> ')}`)}` : p.text)).join('\n\n'));
   const html = list.map(m => (m.role === 'assistant' ? printable(told(m)) : `<div class="asked">${esc(m.text)}</div>`
-    + (m.files || []).map(f => (f.kind === 'image' ? `<p><img src="files/${esc(f.name)}" alt="${esc(f.title)}"></p>` : `<p class="file">ไฟล์แนบ: ${esc(f.title)}</p>`)).join(''))).join('\n');
-  const text = list.map(m => (m.role === 'assistant' ? told(m) : `**คำถาม**\n\n${m.text || ''}${(m.files || []).map(f => `\n\nไฟล์แนบ: ${f.title}`).join('')}`)).join('\n\n---\n\n');
+    + (m.files || []).map(f => (f.kind === 'image' ? `<p><img src="files/${esc(f.name)}" alt="${esc(f.title)}"></p>` : `<p class="file">${tr(`ไฟล์แนบ: ${esc(f.title)}`, `Attached file: ${esc(f.title)}`)}</p>`)).join(''))).join('\n');
+  const text = list.map(m => (m.role === 'assistant' ? told(m) : `${tr('**คำถาม**', '**Question**')}\n\n${m.text || ''}${(m.files || []).map(f => `\n\n${tr(`ไฟล์แนบ: ${f.title}`, `Attached file: ${f.title}`)}`).join('')}`)).join('\n\n---\n\n');
   const file = await call('save', {name, markdown: (whole ? `# ${name}\n\n` : '') + text + '\n', html: (whole ? `<h1>${esc(name)}</h1>` : '') + html});
-  if (file) toast(`บันทึกแล้วที่ ${file}`);
+  if (file) toast(tr(`บันทึกแล้วที่ ${file}`, `Saved: ${file}`));
 };
 
 // ---- Preview -------------------------------------------------------------------------
@@ -662,7 +695,7 @@ const offerPreviews = (): void => {
       const target = part ? pages.find(page => previewBuild(page, known).used.includes(block)) : shown.includes(block) ? block : undefined;
       if (target) {
         offered.set(block, {target, blocks: known});
-        block.querySelector('.md-code-head span')!.insertAdjacentHTML('afterend', `<button type="button" class="see" data-do="preview">${icon('play')}ดูตัวอย่าง</button>`);
+        block.querySelector('.md-code-head span')!.insertAdjacentHTML('afterend', `<button type="button" class="see" data-do="preview">${tr(`${icon('play')}ดูตัวอย่าง`, `${icon('play')}Preview`)}</button>`);
       }
     }
   }
@@ -684,15 +717,15 @@ const runPreview = async (what: Shown): Promise<void> => {
   previewed = what;
   tools.close();
   $('preview').hidden = false;
-  $('preview_name').textContent = what.target.dataset.file || 'ตัวอย่าง';
+  $('preview_name').textContent = what.target.dataset.file || tr('ตัวอย่าง', 'Preview');
   $('preview_notes').textContent = '';
-  built.missing.forEach(ref => note(`หน้านี้ต้องใช้ ${ref} ซึ่งไม่มีในแชตนี้`));
+  built.missing.forEach(ref => note(tr(`หน้านี้ต้องใช้ ${ref} ซึ่งไม่มีในแชตนี้`, `This page needs ${ref}, which is not in this chat`)));
   $('preview_code').innerHTML = built.used.map(b => b.outerHTML).join('');
   $('preview_code').querySelectorAll('.see').forEach(b => b.remove());
   showPart('page');
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', PREVIEW_SANDBOX);
-  frame.title = 'ตัวอย่าง';
+  frame.title = tr('ตัวอย่าง', 'Preview');
   frame.src = await call('preview', {html: built.html});
   if (previewed === what) $('preview_page').replaceChildren(frame);
 };
@@ -705,7 +738,7 @@ window.addEventListener('message', e => {
     run(runPreview({target: page, blocks: previewed.blocks}));
     return;
   }
-  const about: Record<string, string> = {error: 'โค้ดมีข้อผิดพลาด: ', load: 'โหลดไม่ได้: ', blocked: 'ตัวอย่างไม่อนุญาตให้เชื่อมต่อกับ ', link: 'ตัวอย่างไม่เปิดลิงก์ไปที่อื่น: '};
+  const about: Record<string, string> = {error: `${tr('โค้ดมีข้อผิดพลาด:', 'The code has an error:')} `, load: `${tr('โหลดไม่ได้:', 'Could not load:')} `, blocked: `${tr('ตัวอย่างไม่อนุญาตให้เชื่อมต่อกับ', 'The preview may not connect to')} `, link: `${tr('ตัวอย่างไม่เปิดลิงก์ไปที่อื่น:', 'The preview does not open links to other places:')} `};
   if (about[e.data.preview]) note(about[e.data.preview] + text);
 });
 const closePreview = (): void => {
@@ -717,6 +750,16 @@ const closePreview = (): void => {
 // ---- Beside the chat --------------------------------------------------------------------
 const tools = new Tools({
   call, run, quote,
+  risks: project => [
+    state.chats.some(c => c.project === project && c.state) ? tr('AI ยังทำงานอยู่ในโปรเจ็คนี้ ไฟล์จะเปลี่ยนระหว่างที่มันทำ', 'The AI is still working in this project, and its files would change meanwhile.') : '',
+    projectOf(project)?.uploads ? tr('ถ้าเปิดโปรเจ็คนี้ใน VS Code อยู่ ไฟล์ที่เปลี่ยนจะถูกอัปโหลดขึ้นเซิร์ฟเวอร์จริงทันที', 'If this project is open in VS Code, every changed file goes to the live server at once.') : ''
+  ].filter(Boolean),
+  uses: (project, git) => {
+    const folder = projectOf(project);
+    if (!folder || folder.git === git) return;
+    folder.git = git;
+    drawBox();
+  },
   shown: () => {
     if (tools.project) closePreview();
     $('top').querySelectorAll<HTMLElement>('[data-tool]').forEach(b => b.setAttribute('aria-pressed', String(!!tools.project && b.dataset.tool === tools.tool)));
@@ -745,7 +788,7 @@ const makeGrip = (panel: HTMLElement): void => {
 // ---- Events ---------------------------------------------------------------------------
 const copy = async (text: string): Promise<void> => {
   await navigator.clipboard.writeText(text);
-  toast('คัดลอกแล้ว');
+  toast(tr('คัดลอกแล้ว', 'Copied'));
 };
 const stop = (): void => {
   if (now.live) run(call('stop', {id: now.id}));
@@ -767,7 +810,7 @@ const listen = (): void => {
   $('month').onclick = () => settings('costs');
   $('late').onclick = () => settings('backup');
   $('engine').onclick = e => (e.target as Element).closest('button') && run(call('getEngine', null));
-  $('save_chat').onclick = () => run(saveFile(state.chats.find(c => c.id === now.id)?.title || 'แชต', now.messages));
+  $('save_chat').onclick = () => run(saveFile(state.chats.find(c => c.id === now.id)?.title || tr('แชต', 'Chat'), now.messages));
   $('open_code').onclick = () => run(call('openPath', {path: now.project, how: 'code'}));
   $('open_folder').onclick = () => run(call('openPath', {path: now.project, how: 'folder'}));
   $('open_web').onclick = () => window.open(projectOf(now.project)!.url);
@@ -888,17 +931,17 @@ const listen = (): void => {
       e.preventDefault();
       const file = fromProject(button.dataset.path!);
       if (file) run(tools.edit(file, now.project));
-      else toast('ไฟล์นี้อยู่นอกโฟลเดอร์ของโปรเจ็ค เปิดใน VS Code แทน', 'error');
+      else toast(tr('ไฟล์นี้อยู่นอกโฟลเดอร์ของโปรเจ็ค เปิดใน VS Code แทน', 'This file is outside the folder of the project. Open it in VS Code instead'), 'error');
     } else if (what === 'undo') run(undo(m));
     else if (what === 'again') {
       const {text = '', files: attached = []} = m.parts![Number(button.dataset.part)];
       run(send(text, attached));
     } else if (what === 'picture') run(showPicture(button.dataset.name!, button.title, button.dataset.path));
-    else if (what === 'review') run(send(REVIEW, []));
+    else if (what === 'review') run(send(tr(...REVIEWS), []));
     else if (what === 'retry') run(retry());
-    else if (what === 'resume') run(send('ทำต่อ', []));
+    else if (what === 'resume') run(send(tr('ทำต่อ', 'Go on'), []));
     else if (what === 'copy') run(copy(textOf(m)));
-    else if (what === 'save') run(saveFile(/^#+ (.+)$/m.exec(textOf(m))?.[1].replace(/[*`_]/g, '') || state.chats.find(c => c.id === now.id)?.title || 'คำตอบ', [m]));
+    else if (what === 'save') run(saveFile(/^#+ (.+)$/m.exec(textOf(m))?.[1].replace(/[*`_]/g, '') || state.chats.find(c => c.id === now.id)?.title || tr('คำตอบ', 'Answer'), [m]));
     else if (what === 'preview') run(runPreview(offered.get(button.closest('.md-code')!)!));
     else if (what === 'edit' && !now.live) {
       editing = m;
@@ -940,11 +983,11 @@ const listen = (): void => {
   });
 };
 const rename = async (chat: ChatRow): Promise<void> => {
-  const title = await ask<string>({title: 'เปลี่ยนชื่อแชต', body: `<label>ชื่อแชต<input name="title" maxlength="120" value="${esc(chat.title)}" autofocus></label>`, ok: 'บันทึก', read: form => String(new FormData(form).get('title')).trim() || undefined});
+  const title = await ask<string>({title: tr('เปลี่ยนชื่อแชต', 'Rename the chat'), body: `<label>${tr('ชื่อแชต', 'Name of the chat')}<input name="title" maxlength="120" value="${esc(chat.title)}" autofocus></label>`, ok: tr('บันทึก', 'Save'), read: form => String(new FormData(form).get('title')).trim() || undefined});
   if (title) listed(await call('rename', {id: chat.id, title}));
 };
 const remove = async (chat: ChatRow): Promise<void> => {
-  if (!await confirm('ลบแชต', `ลบ “${chat.title}” หรือไม่ ลบแล้วเรียกคืนไม่ได้`, 'ลบ', true)) return;
+  if (!await confirm(tr('ลบแชต', 'Delete the chat'), tr(`ลบ “${chat.title}” หรือไม่ ลบแล้วเรียกคืนไม่ได้`, `Delete “${chat.title}”? It cannot be brought back.`), tr('ลบ', 'Delete'), true)) return;
   await call('remove', {id: chat.id});
   state.chats = state.chats.filter(c => c.id !== chat.id);
   if (now.id === chat.id) blank(now.project);
@@ -959,4 +1002,4 @@ drawWelcome();
 await loadModels().catch(e => toast(e.message, 'error'));
 drawWelcome();
 drawBox();
-run(openFolder());
+run(goBack().then(openFolder));

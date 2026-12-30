@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="th">
+<html lang="{{th|en}}">
 <head>
   <meta charset="utf-8">
   <title>Kit</title>
@@ -11,84 +11,84 @@
   <aside id="side">
     <header>
       <img src="icon.svg" alt="" width="26" height="26"><strong>Kit</strong>
-      <button type="button" class="tool" id="side_hide" title="ซ่อนรายการแชต (Ctrl+B)" data-icon="side"></button>
+      <button type="button" class="tool" id="side_hide" title="{{ซ่อนรายการแชต|Hide the list of chats}} (Ctrl+B)" data-icon="side"></button>
     </header>
-    <button type="button" class="btn" id="new" title="Ctrl+N" data-icon="plus">แชตใหม่</button>
-    <label class="search" data-icon="search"><input type="search" id="search" placeholder="ค้นหาในแชต" aria-label="ค้นหาในแชต" title="Ctrl+K"></label>
+    <button type="button" class="btn" id="new" title="Ctrl+N" data-icon="plus">{{แชตใหม่|New chat}}</button>
+    <label class="search" data-icon="search"><input type="search" id="search" placeholder="{{ค้นหาในแชต|Search the chats}}" aria-label="{{ค้นหาในแชต|Search the chats}}" title="Ctrl+K"></label>
     <nav id="list"></nav>
     <button type="button" id="late" hidden></button>
     <footer>
       <button type="button" id="month"></button>
-      <button type="button" class="tool" id="settings" title="ตั้งค่า (Ctrl+,)" data-icon="settings"></button>
+      <button type="button" class="tool" id="settings" title="{{ตั้งค่า|Settings}} (Ctrl+,)" data-icon="settings"></button>
     </footer>
   </aside>
   <main id="main">
     <header id="top">
-      <button type="button" class="tool" id="side_show" title="รายการแชต (Ctrl+B)" data-icon="side"></button>
+      <button type="button" class="tool" id="side_show" title="{{รายการแชต|List of chats}} (Ctrl+B)" data-icon="side"></button>
       <strong id="title"></strong>
-      <button type="button" class="tool" data-tool="files" title="ไฟล์ของโปรเจ็ค (Ctrl+E)" data-icon="files"></button>
-      <button type="button" class="tool" data-tool="git" title="การแก้ไขและ commit (Ctrl+G)" data-icon="git"></button>
-      <button type="button" class="tool" data-tool="terminal" title="เทอร์มินัล (Ctrl+`)" data-icon="terminal"></button>
+      <button type="button" class="tool" data-tool="files" title="{{ไฟล์ของโปรเจ็ค|Files of the project}} (Ctrl+E)" data-icon="files"></button>
+      <button type="button" class="tool" data-tool="git" title="{{Git: การแก้ไข commit pull และ push|Git: changes, commit, pull and push}} (Ctrl+G)" data-icon="git"></button>
+      <button type="button" class="tool" data-tool="terminal" title="{{เทอร์มินัล|Terminal}} (Ctrl+`)" data-icon="terminal"></button>
       <i class="gap"></i>
-      <button type="button" class="tool" id="save_chat" title="บันทึกแชตนี้เป็น PDF Word หรือ Markdown" data-icon="download"></button>
-      <button type="button" class="tool" id="open_code" title="เปิดโปรเจ็คใน VS Code" data-icon="code"></button>
-      <button type="button" class="tool" id="open_folder" title="เปิดโฟลเดอร์" data-icon="folder"></button>
-      <button type="button" class="tool" id="open_web" title="เปิดเว็บของโปรเจ็ค" data-icon="globe"></button>
+      <button type="button" class="tool" id="save_chat" title="{{บันทึกแชตนี้เป็น PDF Word หรือ Markdown|Save this chat as PDF, Word or Markdown}}" data-icon="download"></button>
+      <button type="button" class="tool" id="open_code" title="{{เปิดโปรเจ็คใน VS Code|Open the project in VS Code}}" data-icon="code"></button>
+      <button type="button" class="tool" id="open_folder" title="{{เปิดโฟลเดอร์|Open the folder}}" data-icon="folder"></button>
+      <button type="button" class="tool" id="open_web" title="{{เปิดเว็บของโปรเจ็ค|Open the website of the project}}" data-icon="globe"></button>
     </header>
     <div id="scroll"><div id="log"></div></div>
     <div id="foot">
-      <button type="button" id="down" title="ไปข้อความล่าสุด" data-icon="arrowDown" hidden></button>
+      <button type="button" id="down" title="{{ไปข้อความล่าสุด|Go to the latest message}}" data-icon="arrowDown" hidden></button>
       <h1 id="hello"></h1>
       <div id="engine" hidden></div>
       <div id="welcome" hidden></div>
-      <div id="editing" hidden><span data-icon="pencil">กำลังแก้ข้อความ คำตอบหลังจากนี้จะถูกแทนที่</span><button type="button" class="btn" id="cancel_edit">ยกเลิก</button></div>
+      <div id="editing" hidden><span data-icon="pencil">{{กำลังแก้ข้อความ คำตอบหลังจากนี้จะถูกแทนที่|Editing a message: the answers after it will be replaced}}</span><button type="button" class="btn" id="cancel_edit">{{ยกเลิก|Cancel}}</button></div>
       <div id="box">
         <p id="note" hidden></p>
         <div id="files"></div>
-        <textarea id="input" rows="1" aria-label="ข้อความ"></textarea>
+        <textarea id="input" rows="1" aria-label="{{ข้อความ|Message}}"></textarea>
         <div id="bar">
-          <button type="button" class="tool" id="attach" title="แนบรูป PDF Word Excel PowerPoint หรือไฟล์ข้อความ (วางหรือลากมาใส่ได้)" data-icon="paperclip"></button>
-          <label data-icon="shield"><select id="mode" aria-label="สิทธิ์ของแชตนี้" title="สิ่งที่ AI ทำได้ในแชตนี้ ทุกอย่างที่อ่านถูกส่งไปที่ผู้ให้บริการโมเดล"></select></label>
+          <button type="button" class="tool" id="attach" title="{{แนบรูป PDF Word Excel PowerPoint หรือไฟล์ข้อความ (วางหรือลากมาใส่ได้)|Attach pictures, PDF, Word, Excel, PowerPoint or text files (or paste or drop them)}}" data-icon="paperclip"></button>
+          <label data-icon="shield"><select id="mode" aria-label="{{สิทธิ์ของแชตนี้|What the AI may do in this chat}}" title="{{สิ่งที่ AI ทำได้ในแชตนี้ ทุกอย่างที่อ่านถูกส่งไปที่ผู้ให้บริการโมเดล|What the AI may do in this chat. Everything it reads is sent to the provider of the model}}"></select></label>
           <span></span>
           <button type="button" id="full" hidden></button>
-          <button type="button" id="model" title="เลือกโมเดล (Ctrl+M)" aria-haspopup="dialog"></button>
-          <button type="button" id="stop" title="หยุด (Esc)" data-icon="stop" hidden></button>
+          <button type="button" id="model" title="{{เลือกโมเดล|Choose a model}} (Ctrl+M)" aria-haspopup="dialog"></button>
+          <button type="button" id="stop" title="{{หยุด|Stop}} (Esc)" data-icon="stop" hidden></button>
           <button type="button" id="send" data-icon="arrowUp" disabled></button>
         </div>
       </div>
       <div id="projects" class="suggest"></div>
       <div id="suggest" class="suggest"></div>
-      <p id="small">AI ตอบผิดได้ ตรวจก่อนนำไปใช้</p>
+      <p id="small">{{AI ตอบผิดได้ ตรวจก่อนนำไปใช้|AI makes mistakes. Check before you use an answer}}</p>
     </div>
   </main>
-  <section id="preview" class="panel" aria-label="ตัวอย่าง" hidden>
+  <section id="preview" class="panel" aria-label="{{ตัวอย่าง|Preview}}" hidden>
     <header>
       <strong id="preview_name"></strong>
-      <div class="parts"><button type="button" data-part="page">ตัวอย่าง</button><button type="button" data-part="code">โค้ด</button></div>
-      <button type="button" class="tool" id="preview_run" title="รันใหม่" data-icon="refresh"></button>
-      <button type="button" class="tool" id="preview_close" title="ปิด" data-icon="x"></button>
+      <div class="parts"><button type="button" data-part="page">{{ตัวอย่าง|Preview}}</button><button type="button" data-part="code">{{โค้ด|Code}}</button></div>
+      <button type="button" class="tool" id="preview_run" title="{{รันใหม่|Run again}}" data-icon="refresh"></button>
+      <button type="button" class="tool" id="preview_close" title="{{ปิด|Close}}" data-icon="x"></button>
     </header>
     <div id="preview_notes" aria-live="polite"></div>
     <div id="preview_page"></div>
     <div id="preview_code" class="md" hidden></div>
   </section>
-  <section id="tools" class="panel" aria-label="ไฟล์ Git และเทอร์มินัลของโปรเจ็ค" hidden>
+  <section id="tools" class="panel" aria-label="{{ไฟล์ Git และเทอร์มินัลของโปรเจ็ค|Files, Git and terminal of the project}}" hidden>
     <header>
-      <div class="parts"><button type="button" data-tool="files">ไฟล์</button><button type="button" data-tool="git">Git</button><button type="button" data-tool="terminal">เทอร์มินัล</button></div>
+      <div class="parts"><button type="button" data-tool="files">{{ไฟล์|Files}}</button><button type="button" data-tool="git">Git</button><button type="button" data-tool="terminal">{{เทอร์มินัล|Terminal}}</button></div>
       <strong id="tools_name"></strong>
-      <button type="button" class="tool" id="tools_close" title="ปิด" data-icon="x"></button>
+      <button type="button" class="tool" id="tools_close" title="{{ปิด|Close}}" data-icon="x"></button>
     </header>
     <div id="tool_files">
-      <div class="row"><label class="search" data-icon="search"><input type="search" id="file_find" placeholder="ค้นหาไฟล์" aria-label="ค้นหาไฟล์"></label><button type="button" class="tool" id="file_new" title="ไฟล์ใหม่" data-icon="plus"></button></div>
+      <div class="row"><label class="search" data-icon="search"><input type="search" id="file_find" placeholder="{{ค้นหาไฟล์|Find a file}}" aria-label="{{ค้นหาไฟล์|Find a file}}"></label><button type="button" class="tool" id="file_new" title="{{ไฟล์ใหม่|New file}}" data-icon="plus"></button></div>
       <nav id="tree"></nav>
     </div>
     <div id="tool_edit" hidden>
       <div class="row">
-        <button type="button" class="tool" id="edit_back" title="กลับไปรายการไฟล์" data-icon="arrowLeft"></button>
+        <button type="button" class="tool" id="edit_back" title="{{กลับไปรายการไฟล์|Back to the files}}" data-icon="arrowLeft"></button>
         <span id="edit_name" class="grow"></span>
-        <button type="button" class="tool" id="edit_quote" title="ถาม AI เรื่องส่วนที่เลือก" data-icon="quote"></button>
-        <button type="button" class="tool" id="edit_code" title="เปิดใน VS Code" data-icon="code"></button>
-        <button type="button" class="btn is-main" id="edit_save" title="Ctrl+S">บันทึก</button>
+        <button type="button" class="tool" id="edit_quote" title="{{ถาม AI เรื่องส่วนที่เลือก|Ask the AI about what is selected}}" data-icon="quote"></button>
+        <button type="button" class="tool" id="edit_code" title="{{เปิดใน VS Code|Open in VS Code}}" data-icon="code"></button>
+        <button type="button" class="btn is-main" id="edit_save" title="Ctrl+S">{{บันทึก|Save}}</button>
       </div>
       <p id="edit_note" class="warning" hidden></p>
       <div id="editor"></div>
@@ -96,7 +96,7 @@
     <div id="tool_git" hidden></div>
     <div id="tool_terminal" hidden>
       <div id="terminal"></div>
-      <div class="row"><button type="button" class="btn" id="terminal_quote" data-icon="quote">ถาม AI เรื่องนี้</button><span class="comment">ส่วนที่เลือกไว้ หรือทั้งหน้าจอ · AI ไม่เห็นเทอร์มินัลนี้จนกว่าคุณจะส่ง</span></div>
+      <div class="row"><button type="button" class="btn" id="terminal_quote" data-icon="quote">{{ถาม AI เรื่องนี้|Ask the AI about this}}</button><span class="comment">{{ส่วนที่เลือกไว้ หรือทั้งหน้าจอ · AI ไม่เห็นเทอร์มินัลนี้จนกว่าคุณจะส่ง|What is selected, or all of the screen · The AI does not see this terminal until you send it}}</span></div>
     </div>
   </section>
   <div id="toasts" aria-live="polite" popover="manual"></div>

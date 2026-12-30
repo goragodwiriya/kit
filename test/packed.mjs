@@ -24,7 +24,7 @@ const model = await fakeModel(() => [{text: 'ok'}]);
 const home = path.join(dir, 'home');
 const app = await _electron.launch({
   executablePath: path.resolve(program), args: [folder, ...(process.env.KIT_NO_SANDBOX ? ['--no-sandbox'] : [])],
-  env: {...process.env, KIT_HOME: home, KIT_UPSTREAM: model.url, PATH: none + path.delimiter + process.env.PATH, KIT_OLLAMA: model.url + '/none', PLAYWRIGHT_BROWSERS_PATH: process.env.KIT_BROWSERS || path.join(dir, 'browsers')}
+  env: {...process.env, KIT_HOME: home, KIT_LANG: 'th', KIT_UPSTREAM: model.url, PATH: none + path.delimiter + process.env.PATH, KIT_OLLAMA: model.url + '/none', PLAYWRIGHT_BROWSERS_PATH: process.env.KIT_BROWSERS || path.join(dir, 'browsers')}
 });
 let failed = true;
 const page = await app.firstWindow();

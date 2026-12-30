@@ -8,6 +8,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {createGunzip} from 'node:zlib';
 import type {Engine} from '../shared/types.ts';
+import {tr} from '../shared/words.ts';
 
 /** Without any news for so long, a download has failed */
 const QUIET_MS = 60_000;
@@ -66,7 +67,7 @@ export class ClaudeCode {
     return this.getting ||= this.download().then(() => {
       this.error = '';
     }, e => {
-      this.error = `ดาวน์โหลดส่วนที่ใช้ทำงานไม่สำเร็จ: ${(e as Error).message}`;
+      this.error = tr(`ดาวน์โหลดส่วนที่ใช้ทำงานไม่สำเร็จ: ${(e as Error).message}`, `The part that does the work could not be downloaded: ${(e as Error).message}`);
       throw new Error(this.error);
     }).finally(() => {
       this.getting = null;
@@ -76,12 +77,12 @@ export class ClaudeCode {
 
   private async download(): Promise<void> {
     const from = this.source.packages[this.platform];
-    if (!from) throw new Error(`ยังไม่มีสำหรับเครื่องแบบ ${this.platform}`);
+    if (!from) throw new Error(tr(`ยังไม่มีสำหรับเครื่องแบบ ${this.platform}`, `There is none for this kind of computer yet: ${this.platform}`));
     this.part = 0;
     this.error = '';
     this.tell(this.state);
     const quiet = new AbortController();
-    let timer = setTimeout(() => quiet.abort(new Error('อินเทอร์เน็ตไม่ตอบ')), QUIET_MS);
+    let timer = setTimeout(() => quiet.abort(new Error(tr('อินเทอร์เน็ตไม่ตอบ', 'The internet does not answer'))), QUIET_MS);
     const made = this.own + '.new';
     try {
       const answer = await this.get(from.url, {signal: quiet.signal});
@@ -95,7 +96,7 @@ export class ClaudeCode {
       const count = async function* (body: AsyncIterable<Uint8Array>, moved: (part: number) => void): AsyncGenerator<Uint8Array> {
         for await (const chunk of body) {
           clearTimeout(timer);
-          timer = setTimeout(() => quiet.abort(new Error('อินเทอร์เน็ตไม่ตอบ')), QUIET_MS);
+          timer = setTimeout(() => quiet.abort(new Error(tr('อินเทอร์เน็ตไม่ตอบ', 'The internet does not answer'))), QUIET_MS);
           hash.update(chunk);
           got += chunk.length;
           if (size) moved(got / size);
@@ -112,7 +113,7 @@ export class ClaudeCode {
       fs.rmSync(path.dirname(this.own), {recursive: true, force: true});
       fs.mkdirSync(path.dirname(this.own), {recursive: true});
       await unpack(chunks, `package/${this.name}`, made);
-      if (hash.digest('base64') !== wanted) throw new Error('ไฟล์ที่ได้ไม่ตรงกับที่ควรเป็น');
+      if (hash.digest('base64') !== wanted) throw new Error(tr('ไฟล์ที่ได้ไม่ตรงกับที่ควรเป็น', 'The file that came is not the one it should be'));
       fs.renameSync(made, this.own);
       for (const old of fs.readdirSync(this.home)) {
         if (old !== this.source.version) fs.rmSync(path.join(this.home, old), {recursive: true, force: true}); // of earlier versions of Kit
@@ -176,5 +177,5 @@ const unpack = async (packed: AsyncIterable<Uint8Array>, wanted: string, to: str
   } finally {
     if (out !== null) fs.closeSync(out);
   }
-  if (!found || left) throw new Error('ไฟล์ที่ได้ไม่ครบ');
+  if (!found || left) throw new Error(tr('ไฟล์ที่ได้ไม่ครบ', 'The file did not come completely'));
 };

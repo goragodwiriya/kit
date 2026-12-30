@@ -10,6 +10,7 @@ import path from 'node:path';
 import type {Backup} from '../shared/types.ts';
 import {Refused, resolve, within} from './engine/projects.ts';
 import {Store} from './store.ts';
+import {tr} from '../shared/words.ts';
 
 const KEEP = 14;
 const NAME = 'Kit';
@@ -66,13 +67,13 @@ export class Backups {
   choose(chosen: string): void {
     if (chosen) {
       const inside = resolve(chosen);
-      if (within(resolve(this.home), inside)) throw new Refused('โฟลเดอร์นี้เป็นที่เก็บข้อมูลของ Kit เอง เลือกที่อื่น ถ้าได้ควรเป็นอีกดิสก์');
+      if (within(resolve(this.home), inside)) throw new Refused(tr('โฟลเดอร์นี้เป็นที่เก็บข้อมูลของ Kit เอง เลือกที่อื่น ถ้าได้ควรเป็นอีกดิสก์', 'Kit keeps its own data in this folder. Choose another place, best on another disk'));
       chosen = path.basename(inside) === NAME ? inside : path.join(inside, NAME);
       try {
         fs.mkdirSync(chosen, {recursive: true, mode: 0o700});
         fs.accessSync(chosen, fs.constants.W_OK);
       } catch {
-        throw new Refused(`เขียนลง ${chosen} ไม่ได้ เลือกโฟลเดอร์อื่น`);
+        throw new Refused(tr(`เขียนลง ${chosen} ไม่ได้ เลือกโฟลเดอร์อื่น`, `Cannot write to ${chosen}. Choose another folder`));
       }
     }
     this.store.saveSettings({backup: chosen});
@@ -82,10 +83,10 @@ export class Backups {
   /** @throws Refused with a text for the person */
   async make(): Promise<void> {
     const {backup: folder} = this.store.settings();
-    if (!folder) throw new Refused('เลือกโฟลเดอร์สำรองก่อน');
+    if (!folder) throw new Refused(tr('เลือกโฟลเดอร์สำรองก่อน', 'Choose a folder for the backup first'));
     try {
       // Never made here: where a disk is missing, its folder would be on the wrong one
-      if (!fs.existsSync(folder)) throw new Refused(`ไม่พบ ${folder} ดิสก์อาจไม่ได้ต่ออยู่`);
+      if (!fs.existsSync(folder)) throw new Refused(tr(`ไม่พบ ${folder} ดิสก์อาจไม่ได้ต่ออยู่`, `There is no ${folder}. The disk may not be connected`));
       const file = path.join(folder, `kit-${today()}.db`);
       this.store.copyTo(file + '.new');
       fs.renameSync(file + '.new', file);
@@ -94,7 +95,7 @@ export class Backups {
       for (const day of this.days(folder).slice(0, -KEEP)) fs.rmSync(path.join(folder, `kit-${day}.db`), {force: true});
       this.store.set('backup-error', '');
     } catch (e) {
-      const why = e instanceof Refused ? e.message : `สำรองข้อมูลไม่สำเร็จ: ${(e as Error).message}`;
+      const why = e instanceof Refused ? e.message : tr(`สำรองข้อมูลไม่สำเร็จ: ${(e as Error).message}`, `The backup did not work: ${(e as Error).message}`);
       this.store.set('backup-error', why);
       throw new Refused(why);
     }
@@ -117,7 +118,7 @@ export class Backups {
 
   /** Before the store is opened again: that copy takes its place. @throws Refused when the file is none */
   order(file: string): void {
-    if (!Store.isOne(file)) throw new Refused('ไฟล์นี้ไม่ใช่ข้อมูลสำรองของ Kit');
+    if (!Store.isOne(file)) throw new Refused(tr('ไฟล์นี้ไม่ใช่ข้อมูลสำรองของ Kit', 'This file is not a backup of Kit'));
     fs.writeFileSync(path.join(this.home, ORDER), JSON.stringify({file}));
   }
 

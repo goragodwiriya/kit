@@ -2,6 +2,7 @@
 import arrowDown from 'lucide-static/icons/arrow-down.svg';
 import arrowLeft from 'lucide-static/icons/arrow-left.svg';
 import arrowUp from 'lucide-static/icons/arrow-up.svg';
+import branch from 'lucide-static/icons/git-branch.svg';
 import backup from 'lucide-static/icons/database-backup.svg';
 import ban from 'lucide-static/icons/ban.svg';
 import check from 'lucide-static/icons/check.svg';
@@ -15,8 +16,11 @@ import files from 'lucide-static/icons/folder-tree.svg';
 import folder from 'lucide-static/icons/folder.svg';
 import git from 'lucide-static/icons/git-compare.svg';
 import globe from 'lucide-static/icons/globe.svg';
+import inward from 'lucide-static/icons/arrow-down-to-line.svg';
 import info from 'lucide-static/icons/info.svg';
 import key from 'lucide-static/icons/key-round.svg';
+import more from 'lucide-static/icons/ellipsis.svg';
+import outward from 'lucide-static/icons/arrow-up-from-line.svg';
 import paperclip from 'lucide-static/icons/paperclip.svg';
 import pencil from 'lucide-static/icons/pencil.svg';
 import play from 'lucide-static/icons/play.svg';
@@ -37,8 +41,9 @@ import undo from 'lucide-static/icons/undo-2.svg';
 import wallet from 'lucide-static/icons/wallet.svg';
 import wrench from 'lucide-static/icons/wrench.svg';
 import x from 'lucide-static/icons/x.svg';
+import {tr} from '../shared/words.ts';
 
-const ICONS = {arrowDown, arrowLeft, arrowUp, backup, ban, check, chevron, chevronDown, code, copy, download, file, files, folder, git, globe, info, key, paperclip, pencil, play, plug, plus, quote, refresh, review, search, settings, shield, side, star, stop, terminal, trash, undo, wallet, wrench, x};
+const ICONS = {arrowDown, arrowLeft, arrowUp, backup, ban, branch, check, chevron, chevronDown, code, copy, download, file, files, folder, git, globe, info, inward, key, more, outward, paperclip, pencil, play, plug, plus, quote, refresh, review, search, settings, shield, side, star, stop, terminal, trash, undo, wallet, wrench, x};
 export type Icon = keyof typeof ICONS;
 
 export const esc = (value: unknown): string => String(value ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -56,6 +61,7 @@ export const toast = (text: string, style: '' | 'error' = ''): void => {
   p.onclick = () => p.remove();
   const box = $('toasts');
   box.append(p);
+  for (const old of [...box.querySelectorAll('p:not(.error)')].slice(0, -2)) old.remove(); // quick work does not cover the window with them
   // Shown anew it comes before a dialog that was opened later
   if (box.matches(':popover-open')) box.hidePopover();
   box.showPopover();
@@ -80,9 +86,9 @@ export interface DialogOptions<T> {
 export const ask = <T>(o: DialogOptions<T>): Promise<T | null> => new Promise(resolve => {
   const box = document.createElement('dialog');
   box.className = o.wide ? 'is-wide' : '';
-  box.innerHTML = `<form method="dialog"><header><h2>${esc(o.title)}</h2><button type="button" class="tool" data-close title="ปิด">${icon('x')}</button></header>`
+  box.innerHTML = `<form method="dialog"><header><h2>${esc(o.title)}</h2><button type="button" class="tool" data-close title="${tr('ปิด', 'Close')}">${icon('x')}</button></header>`
     + `<div class="dialog-body">${o.body}</div><p class="dialog-error" role="alert" hidden></p>`
-    + `<footer>${o.extra || ''}<span></span>${o.ok ? `<button type="button" class="btn" data-close>ยกเลิก</button><button type="submit" class="btn ${o.danger ? 'is-danger' : 'is-main'}">${esc(o.ok)}</button>` : '<button type="button" class="btn" data-close>ปิด</button>'}</footer></form>`;
+    + `<footer>${o.extra || ''}<span></span>${o.ok ? `<button type="button" class="btn" data-close>${tr('ยกเลิก', 'Cancel')}</button><button type="submit" class="btn ${o.danger ? 'is-danger' : 'is-main'}">${esc(o.ok)}</button>` : `<button type="button" class="btn" data-close>${tr('ปิด', 'Close')}</button>`}</footer></form>`;
   const form = box.querySelector('form')!;
   let result: T | null = null;
   const close = (value: T | null): void => {

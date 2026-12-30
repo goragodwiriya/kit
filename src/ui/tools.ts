@@ -1,9 +1,10 @@
 /** The panel beside a chat in a project: its files, what git says has changed, and a terminal */
-import type {Bridge, Changed, Entry, GitState, News} from '../shared/types.ts';
-import {diffHtml, draw} from './blocks.ts';
-import {$, ask, confirm, esc, icon, toast} from './dom.ts';
+import type {Bridge, Entry, News} from '../shared/types.ts';
+import {$, ask, confirm, esc, icon} from './dom.ts';
 import type {Editor} from './editor.ts';
+import {GitView} from './git.ts';
 import type {Terminals} from './terminal.ts';
+import {tr} from '../shared/words.ts';
 
 export type Tool = 'files' | 'git' | 'terminal';
 interface Hooks {
@@ -13,6 +14,9 @@ interface Hooks {
   quote(text: string): void;
   /** The panel was opened or closed */
   shown(): void;
+  /** What may go wrong when the files of a project change now, for the person to read first */
+  risks(project: string): string[];
+  uses(project: string, git: boolean): void;
 }
 /** The file that is open in a project */
 interface Opened {
@@ -28,7 +32,6 @@ interface Tree {
   open: Set<string>;
 }
 
-const WHAT: Record<Changed['what'], string> = {new: 'ใหม่', changed: 'แก้', deleted: 'ลบ', conflict: 'ชนกัน'};
 const fence = (text: string, lang = ''): string => {
   const ticks = '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map(m => m[0].length + 1)));
   return `${ticks}${lang}\n${text.replace(/\n+$/, '')}\n${ticks}\n`;
@@ -45,7 +48,7 @@ export class Tools {
   private readonly files = new Map<string, Opened>();
   private editor: Editor | null = null;
   private terminals: Terminals | null = null;
-  private changes: GitState | null = null;
+  private readonly git: GitView;
   private finding = 0;
 
   constructor(o: Hooks) {
@@ -75,7 +78,7 @@ export class Tools {
     $('edit_quote').onclick = () => {
       const {file} = this.files.get(this.project)!;
       const part = this.editor!.selection;
-      o.quote(part ? `${file} บรรทัด ${part.from}${part.to > part.from ? `–${part.to}` : ''}:\n${fence(part.text, file.split('.').pop())}` : `ไฟล์ ${file}: `);
+      o.quote(part ? `${tr(`${file} บรรทัด ${part.from}${part.to > part.from ? `–${part.to}` : ''}:`, `${file} line ${part.from}${part.to > part.from ? `–${part.to}` : ''}:`)}\n${fence(part.text, file.split('.').pop())}` : `${tr(`ไฟล์ ${file}:`, `File ${file}:`)} `);
     };
     $('edit_note').addEventListener('click', e => {
       const what = (e.target as HTMLElement).dataset.note;
@@ -84,15 +87,22 @@ export class Tools {
     });
     $('terminal_quote').onclick = () => {
       const text = this.terminals?.text.trim();
-      if (text) o.quote(`ผลในเทอร์มินัล:\n${fence(text)}`);
+      if (text) o.quote(`${tr('ผลในเทอร์มินัล:', 'Output in the terminal:')}\n${fence(text)}`);
     };
-    this.listenGit();
+    this.git = new GitView({
+      ...o, project: () => this.project, edit: file => run(this.edit(file)), terminal: () => run(this.show(this.project, 'terminal')), changed: project => this.refresh(project)
+    });
     window.addEventListener('focus', () => this.refresh());
+  }
+
+  /** How many files were changed and not saved */
+  get unsaved(): number {
+    return [...this.files.values()].filter(f => f.dirty).length;
   }
 
   /** Files with changes that are not saved */
   private tellUnsaved(): void {
-    void this.o.call('unsaved', {count: [...this.files.values()].filter(f => f.dirty).length});
+    void this.o.call('unsaved', {count: this.unsaved});
   }
 
   // ---- Opening and closing ------------------------------------------------------
@@ -104,8 +114,7 @@ export class Tools {
     this.keep();
     if (project !== this.last) {
       this.last = project;
-      this.changes = null;
-      $('tool_git').textContent = '';
+      this.git.clear();
       $<HTMLInputElement>('file_find').value = '';
     }
     this.project = project;
@@ -126,7 +135,7 @@ export class Tools {
     } else if (tool === 'files') {
       await this.drawFiles();
     } else if (tool === 'git') {
-      await this.drawGit();
+      await this.git.draw();
     } else {
       await this.openTerminal(focus);
     }
@@ -149,7 +158,7 @@ export class Tools {
     const tree = this.trees.get(project);
     if (tree) tree.entries.clear();
     if (!project || project !== this.project) return;
-    if (this.tool === 'git') this.o.run(this.drawGit());
+    if (this.tool === 'git') this.o.run(this.git.draw());
     else if (this.tool === 'files') this.o.run(this.files.has(project) ? this.look() : this.drawFiles());
   }
 
@@ -164,7 +173,7 @@ export class Tools {
       html = found.map(f => {
         const at = f.lastIndexOf('/') + 1;
         return `<button type="button" data-file="${esc(f)}" title="${esc(f)}">${icon('file')}<span>${esc(f.slice(at))} <small>${esc(f.slice(0, at))}</small></span></button>`;
-      }).join('') || '<p>ไม่พบไฟล์ที่มีชื่อนี้</p>';
+      }).join('') || `<p>${tr('ไม่พบไฟล์ที่มีชื่อนี้', 'No file has this name')}</p>`;
     } else {
       let tree = this.trees.get(project);
       if (!tree) this.trees.set(project, tree = {entries: new Map(), open: new Set()});
@@ -179,7 +188,7 @@ export class Tools {
         }));
         return rows.join('');
       };
-      html = await branch('') || '<p>โฟลเดอร์นี้ยังไม่มีไฟล์</p>';
+      html = await branch('') || `<p>${tr('โฟลเดอร์นี้ยังไม่มีไฟล์', 'This folder has no files yet')}</p>`;
     }
     if (turn !== this.finding || project !== this.project) return;
     const at = (document.activeElement as HTMLElement)?.dataset?.folder;
@@ -196,11 +205,11 @@ export class Tools {
   private async create(): Promise<void> {
     const {project} = this;
     const file = await ask<string>({
-      title: 'ไฟล์ใหม่', ok: 'สร้าง', body: '<label>ชื่อไฟล์ จากโฟลเดอร์ของโปรเจ็ค<input name="file" maxlength="500" placeholder="เช่น modules/shop/cart.php" autofocus></label>',
+      title: tr('ไฟล์ใหม่', 'New file'), ok: tr('สร้าง', 'Create'), body: `<label>${tr('ชื่อไฟล์ จากโฟลเดอร์ของโปรเจ็ค', 'Name of the file, from the folder of the project')}<input name="file" maxlength="500" placeholder="${tr('เช่น modules/shop/cart.php', 'Such as modules/shop/cart.php')}" autofocus></label>`,
       read: async form => {
         const name = String(new FormData(form).get('file')).trim().replace(/^\/+/, '');
-        if (!name || name.endsWith('/')) throw new Error('ใส่ชื่อไฟล์');
-        if (await this.o.call('writeFile', {project, file: name, text: '', seen: ''}) === null) throw new Error('มีไฟล์ชื่อนี้อยู่แล้ว');
+        if (!name || name.endsWith('/')) throw new Error(tr('ใส่ชื่อไฟล์', 'Enter a file name'));
+        if (await this.o.call('writeFile', {project, file: name, text: '', seen: ''}) === null) throw new Error(tr('มีไฟล์ชื่อนี้อยู่แล้ว', 'There is a file with this name already'));
         return name;
       }
     });
@@ -220,7 +229,7 @@ export class Tools {
   private async leave(): Promise<boolean> {
     const file = this.files.get(this.project);
     if (!file) return true;
-    if (file.dirty && !await confirm('ยังไม่ได้บันทึก', `ทิ้งการแก้ใน ${file.file} หรือไม่`, 'ทิ้งการแก้', true)) return false;
+    if (file.dirty && !await confirm(tr('ยังไม่ได้บันทึก', 'Not saved'), tr(`ทิ้งการแก้ใน ${file.file} หรือไม่`, `Discard your changes in ${file.file}?`), tr('ทิ้งการแก้', 'Discard the changes'), true)) return false;
     this.files.delete(this.project);
     $('tool_edit').hidden = true;
     this.tellUnsaved();
@@ -265,7 +274,7 @@ export class Tools {
 
   private drawEdit(): void {
     const {file, dirty} = this.files.get(this.project)!;
-    $('edit_name').innerHTML = `${dirty ? '<i class="dot is-ask" title="ยังไม่ได้บันทึก"></i>' : ''}${esc(file)}`;
+    $('edit_name').innerHTML = `${dirty ? `<i class="dot is-ask" title="${tr('ยังไม่ได้บันทึก', 'Not saved')}"></i>` : ''}${esc(file)}`;
     $('edit_name').title = file;
     $<HTMLButtonElement>('edit_save').disabled = !dirty;
   }
@@ -281,14 +290,14 @@ export class Tools {
     const file = this.files.get(project)!;
     const there = await this.o.call('readFile', {project, file: file.file}).catch(() => null);
     if (this.files.get(project) !== file || project !== this.project) return;
-    if (!there) this.note('ไม่พบไฟล์นี้แล้ว ถ้าบันทึก ไฟล์จะถูกสร้างใหม่ <button type="button" class="btn" data-note="write">สร้างใหม่</button>');
+    if (!there) this.note(`${tr('ไม่พบไฟล์นี้แล้ว ถ้าบันทึก ไฟล์จะถูกสร้างใหม่', 'This file is gone. Saving makes it again')} <button type="button" class="btn" data-note="write">${tr('สร้างใหม่', 'Make it again')}</button>`);
     else if (there.seen === file.seen) this.note('');
     else if (file.dirty) this.noteChanged();
     else await this.load(file.file);
   }
 
   private noteChanged(): void {
-    this.note('ไฟล์นี้ถูกแก้จากที่อื่นหลังจากที่คุณเปิด <button type="button" class="btn" data-note="load">ใช้ของใหม่ ทิ้งที่แก้</button> <button type="button" class="btn" data-note="write">บันทึกทับ</button>');
+    this.note(`${tr('ไฟล์นี้ถูกแก้จากที่อื่นหลังจากที่คุณเปิด', 'This file was changed somewhere else after you opened it')} <button type="button" class="btn" data-note="load">${tr('ใช้ของใหม่ ทิ้งที่แก้', 'Take the new one, discard mine')}</button> <button type="button" class="btn" data-note="write">${tr('บันทึกทับ', 'Save over it')}</button>`);
   }
 
   private async save(anyway = false): Promise<void> {
@@ -309,101 +318,6 @@ export class Tools {
     }
     this.note('');
     this.changed();
-  }
-
-  // ---- Git --------------------------------------------------------------------------
-  private listenGit(): void {
-    const box = $('tool_git');
-    const {run} = this.o;
-    box.innerHTML = '';
-    box.addEventListener('toggle', e => {
-      const row = e.target as HTMLDetailsElement;
-      if (row.open && row.dataset.file !== undefined) run(this.drawDiff(row));
-      else if (row.open && row.dataset.commit) run(this.drawDiff(row));
-    }, true);
-    box.addEventListener('change', () => this.drawCommit());
-    box.addEventListener('input', () => this.drawCommit());
-    box.addEventListener('click', e => {
-      const what = (e.target as Element).closest<HTMLElement>('[data-git]')?.dataset.git;
-      const {quote} = this.o;
-      if (what === 'refresh') run(this.drawGit());
-      else if (what === 'commit') run(this.commit());
-      else if (what === 'check') quote('ตรวจการแก้ไขที่ยังไม่ได้ commit ว่ามีบั๊กหรือสิ่งที่ลืมไหม');
-      else if (what === 'let') quote(`commit ${this.chosen().length === this.changes!.changed.length ? 'การแก้ไขทั้งหมดที่ยังไม่ได้ commit' : 'เฉพาะไฟล์เหล่านี้: ' + this.chosen().join(', ')} เขียนข้อความให้ตามแบบของ commit ก่อน ๆ`);
-      else if (what === 'open') run(this.edit((e.target as Element).closest<HTMLElement>('details')!.dataset.file!));
-      else if (what === 'all') {
-        const boxes = [...box.querySelectorAll<HTMLInputElement>('summary input')];
-        const on = boxes.some(b => !b.checked);
-        boxes.forEach(b => (b.checked = on));
-        this.drawCommit();
-      }
-    });
-  }
-
-  private chosen(): string[] {
-    return [...$('tool_git').querySelectorAll<HTMLInputElement>('summary input:checked')].map(b => b.value);
-  }
-
-  private async drawGit(): Promise<void> {
-    const {project} = this;
-    const git = await this.o.call('git', {project});
-    if (project !== this.project) return;
-    this.changes = git;
-    const box = $('tool_git');
-    if (!git) {
-      box.innerHTML = '<p class="comment">โปรเจ็คนี้ไม่ได้ใช้ git ถ้าต้องการเริ่มใช้ พิมพ์ <code>git init</code> ในเทอร์มินัล</p>';
-      return;
-    }
-    if (!box.querySelector('.changes')) {
-      box.innerHTML = '<div class="row branch"></div><div class="changes"></div><textarea rows="2" maxlength="5000" placeholder="ข้อความ commit" aria-label="ข้อความ commit"></textarea>'
-        + `<div class="row"><button type="button" class="btn is-main" data-git="commit"></button><button type="button" class="btn" data-git="let">ให้ AI commit ให้</button><button type="button" class="btn" data-git="check">ให้ AI ตรวจ</button></div><h3>commit ล่าสุด</h3><div class="commits"></div>`;
-    }
-    const away = [git.ahead ? `ยังไม่ได้ push ${git.ahead} commit` : '', git.behind ? `ตามหลัง ${git.upstream} ${git.behind} commit` : ''].filter(Boolean).join(' · ');
-    box.querySelector('.branch')!.innerHTML = `<span class="grow">${icon('git')} <b>${esc(git.branch === '(detached)' ? 'ไม่ได้อยู่บน branch' : git.branch)}</b> <small>${esc(away)}</small></span>`
-      + (git.changed.length > 1 ? '<button type="button" class="btn" data-git="all">เลือกทั้งหมด / ไม่เลือก</button>' : '') + `<button type="button" class="tool" data-git="refresh" title="อ่านใหม่">${icon('refresh')}</button>`;
-    // draw() keeps what has not changed as it is: also what is open and what is chosen. By name, as files come and go in the middle
-    const off = new Set([...box.querySelectorAll<HTMLInputElement>('summary input:not(:checked)')].map(b => b.value));
-    const open = new Set([...box.querySelectorAll<HTMLElement>('.changes details[open]')].map(d => d.dataset.file));
-    draw(box.querySelector('.changes')!, git.changed.length ? [...git.changed.map(c => `<details data-file="${esc(c.path)}"><summary><input type="checkbox" value="${esc(c.path)}" aria-label="เลือก ${esc(c.path)}" checked><i class="is-${c.what}">${WHAT[c.what]}</i><span>${esc(c.path)}</span></summary><div></div></details>`),
-      ...(git.more ? [`<p class="comment">และอีก ${git.more} ไฟล์ ซึ่งไม่ได้แสดง</p>`] : [])] : ['<p class="comment">ไม่มีการแก้ไขที่ยังไม่ได้ commit</p>']);
-    for (const row of box.querySelectorAll<HTMLDetailsElement>('.changes details')) {
-      row.querySelector('input')!.checked = !off.has(row.dataset.file!);
-      const was = row.open;
-      row.open = open.has(row.dataset.file);
-      if (row.open && was) this.o.run(this.drawDiff(row)); // the others are drawn when they open
-    }
-    draw(box.querySelector('.commits')!, git.log.map(c => `<details data-commit="${esc(c.id)}"><summary><code>${esc(c.id)}</code><span>${esc(c.title)}</span><small title="${esc(c.by)}">${new Date(c.at).toLocaleString('th', {day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})}</small></summary><div></div></details>`));
-    this.drawCommit();
-  }
-
-  private drawCommit(): void {
-    const button = $('tool_git').querySelector<HTMLButtonElement>('[data-git=commit]');
-    if (!button) return;
-    const count = this.chosen().length;
-    button.textContent = count ? `Commit ${count} ไฟล์` : 'Commit';
-    button.disabled = !count || !$('tool_git').querySelector('textarea')!.value.trim();
-    $('tool_git').querySelectorAll<HTMLButtonElement>('[data-git=let], [data-git=check]').forEach(b => (b.disabled = !count));
-  }
-
-  private async drawDiff(row: HTMLDetailsElement): Promise<void> {
-    const {file, commit} = row.dataset;
-    const lines = await this.o.call('gitDiff', {project: this.project, file, commit});
-    const there = file && this.changes?.changed.find(c => c.path === file)?.what !== 'deleted';
-    row.lastElementChild!.innerHTML = (there ? '<p><button type="button" class="btn" data-git="open">เปิดไฟล์</button></p>' : '') + diffHtml(lines);
-  }
-
-  private async commit(): Promise<void> {
-    const {project} = this;
-    const box = $('tool_git').querySelector('textarea')!;
-    const button = $('tool_git').querySelector<HTMLButtonElement>('[data-git=commit]')!;
-    button.disabled = true;
-    try {
-      const id = await this.o.call('commit', {project, files: this.chosen(), message: box.value});
-      box.value = '';
-      toast(`commit แล้ว: ${id}`);
-    } finally {
-      if (project === this.project) await this.drawGit();
-    }
   }
 
   // ---- Terminal -----------------------------------------------------------------------

@@ -1,5 +1,6 @@
 /** The answers of the models: Markdown and coloured code. Everything is escaped; no HTML of a model gets through */
 import {esc, icon} from './dom.ts';
+import {tr} from '../shared/words.ts';
 
 const ALIAS: Record<string, string> = {
   js: 'javascript', mjs: 'javascript', jsx: 'javascript', ts: 'typescript', tsx: 'typescript', py: 'python', rb: 'ruby', rs: 'rust', cs: 'csharp',
@@ -75,8 +76,8 @@ function codeBlock(info: string, code: string): string {
   lang = lang in ALIAS ? ALIAS[lang] : lang;
   const name = file ? file.split(/[\\/]/).pop() : 'code.' + (EXTENSION[lang] || lang || 'txt');
   return `<div class="md-code" data-lang="${esc(lang)}" data-file="${esc(file)}"><div class="md-code-head"><span>${esc(file || lang || 'text')}</span>`
-    + `<button type="button" data-md="copy" title="คัดลอก">${icon('copy')}</button>`
-    + `<button type="button" data-md="download" data-name="${esc(name)}" title="บันทึกเป็นไฟล์">${icon('download')}</button></div>`
+    + `<button type="button" data-md="copy" title="${tr('คัดลอก', 'Copy')}">${icon('copy')}</button>`
+    + `<button type="button" data-md="download" data-name="${esc(name)}" title="${tr('บันทึกเป็นไฟล์', 'Save as a file')}">${icon('download')}</button></div>`
     + `<pre><code>${highlight(code, lang)}</code></pre></div>`;
 }
 

@@ -15,6 +15,7 @@ import {highlightSelectionMatches, search, searchKeymap} from '@codemirror/searc
 import {EditorState, type Extension} from '@codemirror/state';
 import {EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers} from '@codemirror/view';
 import {tags as t} from '@lezer/highlight';
+import {tr} from '../shared/words.ts';
 
 const script = (o: {typescript?: boolean; jsx?: boolean} = {}) => (): Extension => javascript(o);
 const LANGUAGES: Record<string, () => Extension> = {
@@ -45,8 +46,8 @@ const LOOK = EditorView.theme({
   '.cm-searchMatch': {backgroundColor: 'color-mix(in srgb, var(--warn) 35%, transparent)'}
 });
 const THAI = EditorState.phrases.of({
-  Find: 'ค้นหา', Replace: 'แทนที่ด้วย', next: 'ถัดไป', previous: 'ก่อนหน้า', all: 'ทั้งหมด', 'match case': 'ตรงตัวพิมพ์', 'by word': 'ทั้งคำ', regexp: 'regexp',
-  replace: 'แทนที่', 'replace all': 'แทนที่ทั้งหมด', close: 'ปิด', 'Go to line': 'ไปบรรทัด', go: 'ไป'
+  Find: tr('ค้นหา', 'Find'), Replace: tr('แทนที่ด้วย', 'Replace with'), next: tr('ถัดไป', 'Next'), previous: tr('ก่อนหน้า', 'Previous'), all: tr('ทั้งหมด', 'All'), 'match case': tr('ตรงตัวพิมพ์', 'Match case'), 'by word': tr('ทั้งคำ', 'Whole words'), regexp: 'regexp',
+  replace: tr('แทนที่', 'Replace'), 'replace all': tr('แทนที่ทั้งหมด', 'Replace all'), close: tr('ปิด', 'Close'), 'Go to line': tr('ไปบรรทัด', 'Go to line'), go: tr('ไป', 'Go')
 });
 
 /** The file keeps its line ends, also when they are mixed */

@@ -1,11 +1,13 @@
 /** Makes pictures through OpenRouter */
+import {tr} from '../shared/words.ts';
+
 const WAIT_MS = 180_000;
 
 /** The first is the default. Tried on 2026-12-30 with a shop sign in Thai: each of them wrote it right */
-export const DRAWERS = [
-  {id: 'meta/muse-image-2', name: 'Muse Image 2', about: 'ราว $0.01 ต่อรูป'},
-  {id: 'google/gemini-nano-banana-3', name: 'Nano Banana 3', about: 'ราว $0.04 ต่อรูป แก้รูปเดิมได้แม่น'},
-  {id: 'openai/gpt-image-2.6-flare', name: 'GPT Image 2.6', about: 'ราว $0.06 ต่อรูป'}
+export const drawers = (): {id: string; name: string; about: string}[] => [
+  {id: 'meta/muse-image-2', name: 'Muse Image 2', about: tr('ราว $0.01 ต่อรูป', 'About $0.01 a picture')},
+  {id: 'google/gemini-nano-banana-3', name: 'Nano Banana 3', about: tr('ราว $0.04 ต่อรูป แก้รูปเดิมได้แม่น', 'About $0.04 a picture, precise when it edits one')},
+  {id: 'openai/gpt-image-2.6-flare', name: 'GPT Image 2.6', about: tr('ราว $0.06 ต่อรูป', 'About $0.06 a picture')}
 ];
 export const SHAPES = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'] as const;
 

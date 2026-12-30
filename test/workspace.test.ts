@@ -5,10 +5,12 @@ import {execFileSync} from 'node:child_process';
 import {after, before, test} from 'node:test';
 import type {News} from '../src/shared/types.ts';
 import {Terminals} from '../src/main/terminals.ts';
+import {Git} from '../src/main/git.ts';
 import {Workspace} from '../src/main/workspace.ts';
 import {away, temporary, WINDOWS} from './model.ts';
 
-const work = new Workspace(process.env.PATH!);
+const repo = new Git(process.env.PATH!, async file => fs.rmSync(file));
+const work = new Workspace(repo);
 let dir: string;
 let shop: string;
 const ODD = WINDOWS ? 'b [x].txt' : 'b [x]*.txt'; // characters that mean something to git
@@ -61,37 +63,44 @@ test('files are listed, found, read and written, but none outside the project', 
 });
 
 test('git: what has changed, the difference, and a commit of only the chosen files', async () => {
-  assert.equal(await work.state(shop), null);
+  assert.equal(await repo.state(shop), null);
   git('init', '-q', '-b', 'main');
   for (const [name, value] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['core.hooksPath', path.join(dir, 'hooks')]]) git('config', name, value);
   fs.writeFileSync(path.join(dir, '.gitignore'), 'node_modules/\n');
-  const first = (await work.state(shop))!;
+  const first = (await repo.state(shop))!;
   assert.deepEqual([first.branch, first.log], ['main', []]);
   assert.deepEqual(first.changed.map(c => c.path).sort(), ['cart.php', 'new/deep/file.js', 'ภาพ/สินค้า 1.txt'].sort(), 'without what is outside or ignored');
-  assert.deepEqual(await work.diff(shop, {file: 'cart.php'}), ['@@ -0,0 +1,2 @@', '+one', '+two']);
-  await work.commit(shop, first.changed.map(c => c.path), 'แรก "สุด"\n\nmore');
+  assert.deepEqual(await repo.diff(shop, {file: 'cart.php'}), ['@@ -0,0 +1,2 @@', '+one', '+two']);
+  await repo.commit(shop, first.changed.map(c => c.path), 'แรก "สุด"\n\nmore');
 
   put('cart.php', 'one\n2\n');
   put(ODD, 'b\n');
   put('b [x]y.txt', 'b\n');
   fs.unlinkSync(path.join(shop, 'ภาพ/สินค้า 1.txt'));
-  const now = (await work.state(shop))!;
+  const now = (await repo.state(shop))!;
   assert.deepEqual(now.changed.map(c => `${c.what} ${c.path}`).sort(), ['changed cart.php', 'deleted ภาพ/สินค้า 1.txt', 'new ' + ODD, 'new b [x]y.txt'].sort());
   assert.equal(now.log[0].title, 'แรก "สุด"');
-  assert.deepEqual(await work.diff(shop, {file: 'cart.php'}), ['@@ -1,2 +1,2 @@', ' one', '-two', '+2']);
+  assert.deepEqual(await repo.diff(shop, {file: 'cart.php'}), ['@@ -1,2 +1,2 @@', ' one', '-two', '+2']);
 
   git('add', 'shop/cart.php'); // staged by the person, but not chosen
-  const id = await work.commit(shop, [ODD, 'ภาพ/สินค้า 1.txt'], 'two files');
-  assert.deepEqual((await work.state(shop))!.changed.map(c => c.path).sort(), ['b [x]y.txt', 'cart.php']);
-  const shown = await work.diff(shop, {commit: id});
+  const id = await repo.commit(shop, [ODD, 'ภาพ/สินค้า 1.txt'], 'two files');
+  assert.deepEqual((await repo.state(shop))!.changed.map(c => c.path).sort(), ['b [x]y.txt', 'cart.php']);
+  const shown = await repo.diff(shop, {commit: id});
   assert.deepEqual(shown.filter(l => /^@@ shop/.test(l)).length, 2);
   assert.ok(shown.includes('+b') && !shown.some(l => l.startsWith('+++')));
 
+  fs.writeFileSync(path.join(dir, 'outside.txt'), 'x');
+  await repo.work(shop, {do: 'stash'});
+  assert.deepEqual((await repo.state(shop))!.changed, []);
+  assert.ok(fs.existsSync(path.join(dir, 'outside.txt')), 'what is not of the project stays');
+  await repo.work(shop, {do: 'unstash', id: 'stash@{0}'});
+  assert.deepEqual((await repo.state(shop))!.changed.map(c => c.path).sort(), ['b [x]y.txt', 'cart.php']);
+
   fs.mkdirSync(path.join(dir, 'hooks'));
   fs.writeFileSync(path.join(dir, 'hooks/pre-commit'), '#!/bin/sh\necho "the hook says no" >&2\nexit 1\n', {mode: 0o755});
-  await assert.rejects(work.commit(shop, ['cart.php'], 'x'), /the hook says no/);
-  await assert.rejects(work.commit(shop, ['../.gitignore'], 'x'), /นอกโฟลเดอร์/);
-  await assert.rejects(work.diff(shop, {commit: '--output=x'}), /ไม่พบ commit/);
+  await assert.rejects(repo.commit(shop, ['cart.php'], 'x'), /the hook says no/);
+  await assert.rejects(repo.commit(shop, ['../.gitignore'], 'x'), /นอกโฟลเดอร์/);
+  await assert.rejects(repo.diff(shop, {commit: '--output=x'}), /ไม่พบ commit/);
 });
 
 test('a terminal runs in the folder of the project, waits for the window, and ends', {skip: WINDOWS && 'the shell is another one'}, async () => {

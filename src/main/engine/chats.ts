@@ -10,8 +10,8 @@ import {randomUUID} from 'node:crypto';
 import type {CanUseTool, McpServerStatus, Options, PermissionResult, PermissionUpdate, Query, SDKMessage, SDKUserMessage, query as Ask} from '@anthropic-ai/claude-agent-sdk';
 import type {structuredPatch as StructuredPatch} from 'diff';
 import type {Ask as Waiting, Attachment, ChatRow, Live, Message, Mode, News, OpenChat, Part, Reply, SendBody, ServerState} from '../../shared/types.ts';
-import type {Relay} from '../relay.ts';
-import {DRAWERS, type Wanted} from '../drawing.ts';
+import {OWN, type Relay} from '../relay.ts';
+import {drawers, type Wanted} from '../drawing.ts';
 import {titleOf, type Memory, type Store} from '../store.ts';
 import {Circles, SAME_AGAIN} from './circles.ts';
 import {CREATE_PICTURE, READ_DOCUMENT, STOCK_PICTURES, WEB_SEARCH, ownTools, readsAsDocument} from './ownTools.ts';
@@ -21,6 +21,7 @@ import {Projects, Refused, resolve, within} from './projects.ts';
 import {serverOf, type Servers} from './servers.ts';
 import {gitEnvironment, leavesSandbox, reachLocalhost, sandboxOf, sandboxSettings, sandboxWorks, sweep} from './sandbox.ts';
 import {Stock} from './stock.ts';
+import {tr} from '../../shared/words.ts';
 
 const MAX_RUNNING = 3;
 const MAX_PARTS = 500;
@@ -51,6 +52,9 @@ const SHOTS = ['kit-look', 'kit-e2e'].map(tool => path.join(WINDOWS ? resolve(os
 const ruleFile = (file: string): string => (WINDOWS ? '//' + file.replace(/^([A-Za-z]):/, (_, drive: string) => drive.toLowerCase()).replaceAll('\\', '/') : '/' + file);
 const PROJECT_TOOLS = ['Task', 'AskUserQuestion', 'Bash', ...(WINDOWS ? ['PowerShell'] : []), 'Edit', 'EnterPlanMode', 'ExitPlanMode', 'Glob', 'Grep', 'NotebookEdit', 'Read', 'Skill', 'ToolSearch', 'WebFetch', 'Write'];
 const TOOLS: Partial<Record<Mode, string[]>> = {chat: ['WebFetch'], read: ['Glob', 'Grep', 'Read', 'ToolSearch', 'WebFetch']};
+
+/** An error without what Claude Code writes before the words of Kit */
+const wordsOf = (error: string): string => error.trim().replace(new RegExp(`(API Error: \\d+ )?${OWN}`), '');
 
 const PICTURE = /\.(png|jpe?g|gif|webp)$/i;
 
@@ -137,7 +141,7 @@ export class Chats {
     let chat = this.chats.get(id);
     if (!chat) {
       const row = this.o.store.chat(id);
-      if (!row) throw new Refused('ไม่พบแชตนี้');
+      if (!row) throw new Refused(tr('ไม่พบแชตนี้', 'This chat is gone'));
       chat = new Chat(this, row);
       this.chats.set(id, chat);
     }
@@ -159,22 +163,22 @@ export class Chats {
 
   send(body: SendBody): ChatRow {
     if (!/^[0-9a-f-]{36}$/.test(body.chat) || !/^[0-9a-f-]{36}$/.test(body.turn) || !(body.text.trim() || body.files.length)) {
-      throw new Refused('พิมพ์ข้อความก่อน');
+      throw new Refused(tr('พิมพ์ข้อความก่อน', 'Write a message first'));
     }
-    if (!body.model) throw new Refused('เลือกโมเดลก่อน');
+    if (!body.model) throw new Refused(tr('เลือกโมเดลก่อน', 'Choose a model first'));
     const known = this.o.store.chat(body.chat);
     const project = known ? known.project : body.project;
-    if (project && !this.o.about(body.model).tools) throw new Refused('โมเดลนี้ใช้เครื่องมือไม่ได้ จึงคุยได้อย่างเดียว เลือกโมเดลอื่นสำหรับงานในโปรเจ็ค');
+    if (project && !this.o.about(body.model).tools) throw new Refused(tr('โมเดลนี้ใช้เครื่องมือไม่ได้ จึงคุยได้อย่างเดียว เลือกโมเดลอื่นสำหรับงานในโปรเจ็ค', 'This model cannot use tools, so it can only talk. Choose another one to work in a project'));
     if (project) {
       const found = this.projects.find(project);
-      if (!found) throw new Refused('โฟลเดอร์นี้ไม่ได้อยู่ในรายการโปรเจ็คแล้ว');
-      if (!found.exists) throw new Refused('ไม่พบโฟลเดอร์ของโปรเจ็คนี้แล้ว');
+      if (!found) throw new Refused(tr('โฟลเดอร์นี้ไม่ได้อยู่ในรายการโปรเจ็คแล้ว', 'This folder is no longer on the list of projects'));
+      if (!found.exists) throw new Refused(tr('ไม่พบโฟลเดอร์ของโปรเจ็คนี้แล้ว', 'The folder of this project is gone'));
     }
     if (!this.chats.get(body.chat)?.running && this.running.length >= MAX_RUNNING) {
-      throw new Refused('มีแชตที่กำลังทำงานอยู่ 3 แชตแล้ว รอให้เสร็จหรือกดหยุดสักแชตก่อน');
+      throw new Refused(tr('มีแชตที่กำลังทำงานอยู่ 3 แชตแล้ว รอให้เสร็จหรือกดหยุดสักแชตก่อน', 'Three chats are working already. Wait until one is done, or stop one'));
     }
     if (known) {
-      if (this.get(body.chat).running) throw new Refused('แชตนี้ยังทำงานอยู่');
+      if (this.get(body.chat).running) throw new Refused(tr('แชตนี้ยังทำงานอยู่', 'This chat is still working'));
     } else {
       this.o.store.saveChat({id: body.chat, project, title: titleOf(body.text) || body.files[0].title, model: body.model, mode: body.mode, updated: new Date().toISOString()});
     }
@@ -201,7 +205,7 @@ export class Chats {
   /** Take a project off the list; its files and its chats stay */
   removeProject(folder: string): void {
     if (this.running.some(c => c.row.project === folder)) {
-      throw new Refused('แชตของโปรเจ็คนี้ยังทำงานอยู่');
+      throw new Refused(tr('แชตของโปรเจ็คนี้ยังทำงานอยู่', 'A chat of this project is still working'));
     }
     this.o.store.removeProject(folder);
   }
@@ -261,7 +265,7 @@ export class Chats {
       mayRead: mode === 'chat' ? null : file => chat.mayRead(file),
       search: search && (text => search(text, (usd, by) => this.spent(chat.tag, usd, by))),
       stock: mode === 'chat' ? null : this.stock,
-      draw: draw && (wanted => draw(wanted, drawer || DRAWERS[0].id, (usd, by) => this.spent(chat.tag, usd, by))),
+      draw: draw && (wanted => draw(wanted, drawer || drawers()[0].id, (usd, by) => this.spent(chat.tag, usd, by))),
       place: (data, kind, file) => chat.place(data, kind, file),
       mayTake: file => chat.mayShow(file),
       inProject: !!project
@@ -633,7 +637,7 @@ class Chat {
                 const deny = (decision: 'ask' | 'deny', reason: string) => ({hookSpecificOutput: {hookEventName: 'PreToolUse' as const, permissionDecision: decision, permissionDecisionReason: reason}});
                 if (circles.before(event.tool_use_id, tool, input, row.mode === 'plan')) {
                   if (circles.hopeless && !answer.error) {
-                    answer.error = 'โมเดลทำขั้นเดิมซ้ำไปมา ระบบจึงหยุดงานนี้ บอกทางไปต่อ หรือลองเปลี่ยนโมเดล';
+                    answer.error = tr('โมเดลทำขั้นเดิมซ้ำไปมา ระบบจึงหยุดงานนี้ บอกทางไปต่อ หรือลองเปลี่ยนโมเดล', 'The model did the same step again and again, so Kit stopped it. Tell it how to go on, or try another model');
                     interrupt(live);
                   }
                   return deny('deny', SAME_AGAIN);
@@ -701,11 +705,11 @@ class Chat {
     }
     if (this.stopped) return;
     if (!result) {
-      answer.error ||= clip(stderr.trim(), 600) || 'ไม่ได้คำตอบจากโมเดล ลองใหม่อีกครั้ง';
+      answer.error ||= clip(stderr.trim(), 600) || tr('ไม่ได้คำตอบจากโมเดล ลองใหม่อีกครั้ง', 'No answer came from the model. Try again');
     } else if (result.is_error) {
-      answer.error ||= clip(result.subtype === 'success' ? result.result : result.errors.join('\n'), 600) || 'ไม่ได้คำตอบจากโมเดล ลองใหม่อีกครั้ง';
+      answer.error ||= clip(result.subtype === 'success' ? result.result : result.errors.join('\n'), 600) || tr('ไม่ได้คำตอบจากโมเดล ลองใหม่อีกครั้ง', 'No answer came from the model. Try again');
     } else if (!this.parts.length) {
-      answer.error ||= 'โมเดลไม่ได้ตอบอะไรกลับมา ลองใหม่ หรือเปลี่ยนโมเดล';
+      answer.error ||= tr('โมเดลไม่ได้ตอบอะไรกลับมา ลองใหม่ หรือเปลี่ยนโมเดล', 'The model answered nothing. Try again, or choose another model');
     }
   }
 
@@ -746,7 +750,7 @@ class Chat {
       const inner = message.parent_tool_use_id;
       const {content, model} = message.message;
       if (message.error || model === '<synthetic>') {
-        answer.error = clip(content.map(c => (c.type === 'text' ? c.text : '')).join(' ').trim().replace(/^API Error: \d+ (?=[ก-๙])/, ''), 600); // the words of Kit itself
+        answer.error = clip(wordsOf(content.map(c => (c.type === 'text' ? c.text : '')).join(' ')), 600);
         return;
       }
       for (const block of content) {
@@ -792,7 +796,7 @@ class Chat {
       if (message.status === 'compacting' || this.doing === 'compact') this.doing = message.status === 'compacting' ? 'compact' : '';
       if (message.compact_result === 'failed') {
         const short = message.compact_error === 'too_few_groups'; // it tries again after the next answers, which is nothing to tell
-        if (!short || this.byHand) this.push({type: 'note', text: `ย่อแชตไม่สำเร็จ: ${short ? 'แชตยังมีคำถามน้อยเกินกว่าจะย่อได้' : clip(message.compact_error, 300)}`});
+        if (!short || this.byHand) this.push({type: 'note', text: tr(`ย่อแชตไม่สำเร็จ: ${short ? 'แชตยังมีคำถามน้อยเกินกว่าจะย่อได้' : clip(wordsOf(message.compact_error || ''), 300)}`, `The chat could not be shortened: ${short ? 'the chat has too few questions to be shortened' : clip(wordsOf(message.compact_error || ''), 300)}`)});
       }
       this.changed();
       if (!this.row.project || !PROJECT_MODES.includes(message.permissionMode as Mode)) return;
@@ -801,7 +805,7 @@ class Chat {
     } else if (message.type === 'system' && message.subtype === 'compact_boundary') {
       const {trigger, pre_tokens: before, post_tokens: after} = message.compact_metadata;
       this.doing = '';
-      this.push({type: 'note', text: `${trigger === 'auto' ? 'แชตยาวแล้ว ส่วนต้นจึงถูกย่อเป็นสรุปให้โมเดลอ่านต่อ' : 'ย่อแชตเป็นสรุปให้โมเดลอ่านต่อแล้ว'}${after ? ` (จาก ${before.toLocaleString('en')} เหลือ ${after.toLocaleString('en')} โทเค็น)` : ''} ข้อความเดิมยังอยู่ให้คุณอ่านครบ`});
+      this.push({type: 'note', text: tr(`${trigger === 'auto' ? 'แชตยาวแล้ว ส่วนต้นจึงถูกย่อเป็นสรุปให้โมเดลอ่านต่อ' : 'ย่อแชตเป็นสรุปให้โมเดลอ่านต่อแล้ว'}${after ? ` (จาก ${before.toLocaleString('en')} เหลือ ${after.toLocaleString('en')} โทเค็น)` : ''} ข้อความเดิมยังอยู่ให้คุณอ่านครบ`, `${trigger === 'auto' ? 'The chat is long, so its start became a summary for the model' : 'The chat became a summary for the model'}${after ? ` (from ${before.toLocaleString('en')} to ${after.toLocaleString('en')} tokens)` : ''}. You can still read all of the old messages`)});
       this.isFull(answer, after || 0);
     }
   }
@@ -907,7 +911,7 @@ class Chat {
 
   reply(body: Reply): void {
     if (!this.asked || this.asked.show.id !== body.ask) {
-      throw new Refused('เรื่องนี้ตอบไปแล้ว');
+      throw new Refused(tr('เรื่องนี้ตอบไปแล้ว', 'This was answered already'));
     }
     const answers: Record<string, string> = {};
     for (const q of this.asked.show.questions || []) {
@@ -944,10 +948,10 @@ class Chat {
 
   /** Ask the last question again. In a project it goes on from what was done, elsewhere the last answer never was */
   retry({model, mode}: {model: string; mode: Mode}): ChatRow {
-    if (this.running) throw new Refused('แชตนี้ยังทำงานอยู่');
+    if (this.running) throw new Refused(tr('แชตนี้ยังทำงานอยู่', 'This chat is still working'));
     const {store} = this.owner.o;
     const question = store.messages(this.row.id).findLast(m => m.role === 'user');
-    if (!question) throw new Refused('ไม่มีคำถามให้ลองใหม่');
+    if (!question) throw new Refused(tr('ไม่มีคำถามให้ลองใหม่', 'There is no question to try again'));
     if (!this.row.project) {
       const after = question.after || '';
       this.memory.at = after;
@@ -963,8 +967,8 @@ class Chat {
    * said from there on. dry: only tell which files that would change.
    */
   async rewind({turn, dry}: {turn: string; dry: boolean}): Promise<{files: string[]; skipped: number}> {
-    if (this.running) throw new Refused('แชตนี้ยังทำงานอยู่');
-    if (!this.owner.o.store.messages(this.row.id).some(m => m.turn === turn)) throw new Refused('ไม่พบข้อความนี้แล้ว');
+    if (this.running) throw new Refused(tr('แชตนี้ยังทำงานอยู่', 'This chat is still working'));
+    if (!this.owner.o.store.messages(this.row.id).some(m => m.turn === turn)) throw new Refused(tr('ไม่พบข้อความนี้แล้ว', 'This message is gone'));
     let files: {canRewind: boolean; error?: string; filesChanged?: string[]; skippedLinks?: number} = {canRewind: true};
     if (this.row.project && this.memory.session) {
       await this.owner.o.claude?.ready();
@@ -986,7 +990,7 @@ class Chat {
       }
     }
     if (!files.canRewind && !/no file checkpoint|not found/i.test(files.error || '')) {
-      throw new Refused(files.error || 'คืนไฟล์ไม่สำเร็จ');
+      throw new Refused(files.error || tr('คืนไฟล์ไม่สำเร็จ', 'The files could not go back'));
     }
     if (!dry) this.forgetFrom(turn);
     return {files: (files.filesChanged || []).map(f => path.relative(this.folder, f)), skipped: files.skippedLinks || 0};
