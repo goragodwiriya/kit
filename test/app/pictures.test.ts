@@ -53,6 +53,23 @@ test('sample pictures and made ones are shown, large ones too, and can be saved 
   assert.equal(await page.locator('.md img').getAttribute('alt'), 'ป้ายร้าน');
   await shot('p2-pictures');
 
+  // The chat follows when it becomes longer before the window has told that it was moved, and stays where the person moves it
+  const grow = () => page.evaluate(() => {
+    const scroller = document.querySelector('#scroll')!;
+    const add = () => Object.assign(document.querySelector('#log')!.appendChild(document.createElement('i')), {style: 'display:block;height:600px'});
+    add();
+    scroller.scrollTop = scroller.scrollHeight;
+    add();
+    return new Promise(resolve => setTimeout(resolve, 200));
+  });
+  await grow();
+  assert.ok(await page.isHidden('#down'));
+  await page.evaluate(() => (document.querySelector('#scroll')!.scrollTop -= 700));
+  await page.waitForSelector('#down', {state: 'visible'});
+  await page.click('#down');
+  await page.waitForSelector('#down', {state: 'hidden'});
+  await page.evaluate(() => document.querySelectorAll('#log > i').forEach(i => i.remove()));
+
   await page.locator('.pictures button').last().click();
   await page.waitForSelector('dialog[open] .picture');
   assert.match(await page.textContent('dialog[open] .path') || '', /images\/sign\.webp$/);

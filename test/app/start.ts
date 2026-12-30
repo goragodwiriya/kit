@@ -51,7 +51,7 @@ export const start = async (hasKey: boolean, opened = ''): Promise<Started> => {
   return {
     dir, folder, model, app, page, wrong, environment,
     shot: async name => {
-      if (process.env.KIT_SHOTS) await page.screenshot({path: path.join(process.env.KIT_SHOTS, name + '.png')});
+      if (process.env.KIT_SHOTS) await page.screenshot({path: path.join(process.env.KIT_SHOTS, name + '.png')}).catch(e => console.error(name, String(e).slice(0, 200))); // only to look at
     },
     ask: async text => {
       await page.fill('#input', text);

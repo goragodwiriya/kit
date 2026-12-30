@@ -830,10 +830,15 @@ const listen = (): void => {
       drawList();
     }, 200);
   });
+  let at = 0;
   scroller.addEventListener('scroll', () => {
-    stick = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+    const low = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+    if (low) stick = true;
+    else if (scroller.scrollTop < at) stick = false; // the person went up; when only the chat became longer it follows
+    at = scroller.scrollTop;
     $('down').hidden = stick;
   });
+  log.addEventListener('load', follow, true); // pictures have their height only now
   $('down').onclick = () => {
     stick = true;
     follow();

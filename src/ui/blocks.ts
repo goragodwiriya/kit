@@ -22,7 +22,7 @@ const titleOf = (p: Part): string => {
   return (name ? `<b>${esc(name)}</b> ` : '') + esc(p.about);
 };
 const picturesHtml = (parts: Part[]): string => {
-  const all = parts.flatMap(p => p.pictures || []);
+  const all = [...new Map(parts.flatMap(p => p.pictures || []).map(p => [p.name, p])).values()]; // each once, also when it was found twice
   return all.length ? `<div class="pictures${all.length > 2 ? ' is-many' : ''}">${all.map(p => `<button type="button" data-do="picture" data-name="${esc(p.name)}" data-path="${esc(p.file)}" title="${esc(p.title)}"><img src="files/${esc(p.name)}" alt="${esc(p.title)}"></button>`).join('')}</div>` : '';
 };
 export const attachedHtml = (files: Attachment[] = []): string => (!files.length ? '' : `<div class="attached">${files.map(f => (f.kind === 'image'

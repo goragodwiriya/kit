@@ -77,7 +77,8 @@ try {
   await work('แก้ไฟล์', {tool: 'Read', input: {file_path: file}}, {tool: 'Edit', input: {file_path: file, old_string: '<h1>ร้านค้า', new_string: '<h1>ร้านกาแฟ'}});
   assert.match(fs.readFileSync(file, 'utf8'), /ร้านกาแฟ/);
   await shot('2');
-  const run = await work('รันคำสั่ง', {tool: shell, input: {command: 'echo made > made.txt', description: 'x'}});
+  // More than a change of a file in the project: without a sandbox it is asked about
+  const run = await work('รันคำสั่ง', {tool: shell, input: {command: 'git init -q .; echo made > made.txt', description: 'x'}});
   assert.ok(fs.existsSync(path.join(folder, 'made.txt')), run.text);
   assert.equal(run.asks > 0, !sandbox);
   const look = await work('ดูหน้าเว็บ', {tool: shell, input: {command: `kit-look "${new URL('file:///' + file.replace(/\\/g, '/').replace(/^\//, '')).href}"`, description: 'x', timeout: 200000}});
