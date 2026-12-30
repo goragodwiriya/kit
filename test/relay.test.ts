@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {Meter, Relay} from '../src/main/relay.ts';
-import {fakeModel, type FakeModel} from './model.ts';
+import {fakeModel, routeTo, type FakeModel} from './model.ts';
 
 let model: FakeModel;
 let relay: Relay;
 const costs: [string, number][] = [];
 before(async () => {
   model = await fakeModel(() => [{text: 'long '.repeat(400)}]);
-  relay = new Relay({key: () => 'sk-secret', spent: (tag, usd) => costs.push([tag, usd]), upstream: model.url});
+  relay = new Relay({route: routeTo(model.url), spent: (tag, usd) => costs.push([tag, usd])});
   await relay.start();
 });
 after(() => {

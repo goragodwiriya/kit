@@ -1,55 +1,19 @@
-/** Drives the real program, with a stand-in for OpenRouter. Pictures of it go to $KIT_SHOTS when that is set */
+/** Drives the real program: chats, projects and what is beside them */
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {after, before, test} from 'node:test';
-import {_electron, type ElectronApplication, type Page} from 'playwright-core';
-import {DEFAULTS, Store} from '../../src/main/store.ts';
-import {fakeModel, type FakeModel} from '../model.ts';
+import {start, type Started} from './start.ts';
 
-const root = path.join(import.meta.dirname, '../..');
-let dir: string;
-let folder: string;
-let model: FakeModel;
-let app: ElectronApplication;
-let page: Page;
-const wrong: string[] = [];
-const shot = async (name: string): Promise<void> => {
-  if (process.env.KIT_SHOTS) await page.screenshot({path: path.join(process.env.KIT_SHOTS, name + '.png')});
-};
-const ask = async (text: string): Promise<void> => {
-  await page.fill('#input', text);
-  await page.press('#input', 'Enter');
-};
-const done = (): Promise<unknown> => page.waitForSelector('.msg.is-bot:last-of-type .acts.is-last', {timeout: 15000});
+let kit: Started;
+let {dir, folder, model, app, page, wrong, shot, ask, done} = {} as Started;
 
 before(async () => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-app-'));
-  folder = path.join(dir, 'shop');
-  fs.mkdirSync(folder);
-  fs.writeFileSync(path.join(folder, 'cart.php'), '<?php\n$sum = $price;\n');
-  model = await fakeModel(() => [{text: 'ok'}]);
-  const home = path.join(dir, 'home');
-  fs.mkdirSync(home);
-  const store = new Store(path.join(home, 'kit.db'));
-  store.saveSettings({models: ['test/model', 'test/other'], model: 'test/model', theme: process.env.KIT_DARK ? 'dark' : 'light', mode: DEFAULTS.mode});
-  store.saveProject({path: folder, name: 'ร้านค้า', mode: 'default', url: 'http://localhost/shop', added: new Date().toISOString()});
-  store.close();
-  app = await _electron.launch({args: [root], env: {...process.env as Record<string, string>, KIT_HOME: home, KIT_UPSTREAM: model.url}});
-  page = await app.firstWindow();
-  page.setDefaultTimeout(10000);
-  await page.emulateMedia({colorScheme: null}); // the colors that the program chose, not those of the test
-  page.on('pageerror', e => wrong.push(String(e)));
-  page.on('console', m => m.type() === 'error' && wrong.push(m.text()));
-  await page.waitForSelector('#welcome form');
+  kit = await start(false);
+  ({dir, folder, model, app, page, wrong, shot, ask, done} = kit);
 });
-after(async () => {
-  await app?.close();
-  model?.close();
-  fs.rmSync(dir, {recursive: true, force: true});
-});
+after(() => kit?.close());
 
 test('it wants a key first, and says when OpenRouter does not take it', async () => {
   await shot('1-welcome');
@@ -258,7 +222,7 @@ test('beside a chat in a project: files, git and a terminal', async () => {
   assert.equal(await page.isVisible('#tools'), false);
 });
 
-test('stop, search, rename, delete, models and settings', async () => {
+test('stop, search, rename, delete and settings', async () => {
   await page.click('#new');
   await page.fill('#input', '');
   model.say = () => [{text: 'ยาว '.repeat(3000)}];
@@ -279,17 +243,12 @@ test('stop, search, rename, delete, models and settings', async () => {
   await page.click('.item.is-active [data-do=remove]');
   await page.click('dialog .is-danger');
   await page.waitForFunction(() => document.querySelector('#title')!.textContent === 'แชตใหม่');
-  await page.selectOption('#model', '');
-  await page.fill('#find', 'other');
-  await page.waitForFunction(() => document.querySelectorAll('.models label').length === 1);
-  await shot('6-models');
-  await page.click('dialog [data-close]');
   await page.click('#settings');
   await page.fill('dialog textarea', 'ตอบสั้น ๆ');
   await shot('7-settings');
   const other = process.env.KIT_DARK ? 'light' : 'dark';
   await page.selectOption('dialog [name=theme]', other);
-  await page.click('dialog .is-main');
+  await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('dialog'));
   await page.waitForFunction(dark => matchMedia('(prefers-color-scheme: dark)').matches === dark, other === 'dark');
   model.say = () => [{text: 'ได้'}];

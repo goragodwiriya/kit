@@ -7,18 +7,23 @@ import {promisify} from 'node:util';
 import {BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, protocol, safeStorage, shell} from 'electron';
 import {query} from '@anthropic-ai/claude-agent-sdk';
 import {structuredPatch} from 'diff';
-import type {Action, Actions, Attachment, News, State} from '../shared/types.ts';
-import {Catalog} from './catalog.ts';
+import type {About, Action, Actions, Attachment, News, State} from '../shared/types.ts';
+import {MAX_PICTURES, convert, hasOffice, isDocument, pictureType, readDocument, readText} from './documents.ts';
 import {Chats} from './engine/chats.ts';
 import {Refused, look, resolve} from './engine/projects.ts';
+import {Servers} from './engine/servers.ts';
 import {pdfText} from './pdftext.ts';
+import {PROVIDER_IDS, Providers} from './providers.ts';
 import {Relay} from './relay.ts';
+import {Secrets} from './secrets.ts';
 import {Store} from './store.ts';
 import {Terminals} from './terminals.ts';
+import {webSearch} from './websearch.ts';
 import {Workspace} from './workspace.ts';
 
 const MAX_TEXT = 300_000;
 const MAX_IMAGE = 5_000_000;
+const MAX_DOCUMENT = 100_000_000;
 const TEXT = ';charset=utf-8';
 const KINDS: Record<string, string> = {html: 'text/html' + TEXT, js: 'text/javascript' + TEXT, css: 'text/css' + TEXT, svg: 'image/svg+xml' + TEXT, png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', txt: 'text/plain' + TEXT, wasm: 'application/wasm'};
 /** wasm: decoders for pictures in PDF files */
@@ -26,10 +31,11 @@ const PAGE_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; conn
 /** A page written by a model: libraries may load from https; nothing it does reaches this program or another server */
 const PREVIEW_CSP = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob: https:; style-src 'unsafe-inline' data: https:; img-src data: blob: https:; "
   + "font-src data: https:; media-src data: blob: https:; worker-src blob: data:; form-action 'none'";
+/** What is made into a PDF: nothing in it runs or loads */
+const PRINT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
 
 const root = app.getAppPath();
 const home = process.env.KIT_HOME || app.getPath('userData');
-const upstream = process.env.KIT_UPSTREAM || undefined;
 app.setPath('userData', home);
 fs.mkdirSync(home, {recursive: true, mode: 0o700});
 protocol.registerSchemesAsPrivileged([{scheme: 'app', privileges: {standard: true, secure: true, supportFetchAPI: true}}, {scheme: 'preview', privileges: {standard: true, secure: true}}]);
@@ -37,6 +43,7 @@ if (!app.requestSingleInstanceLock()) app.exit();
 
 let window: BrowserWindow | null = null;
 const previews = new Map<string, string>();
+let printing = '';
 
 /** PATH as in the person's terminal: started from the desktop, a program does not have nvm or ~/.local/bin in it */
 const shellPath = async (): Promise<string> => {
@@ -51,36 +58,22 @@ const shellPath = async (): Promise<string> => {
 const start = async (): Promise<void> => {
   const store = new Store(path.join(home, 'kit.db'));
   fs.chmodSync(path.join(home, 'kit.db'), 0o600);
-  const catalog = new Catalog(store, upstream);
-
-  // ---- The key: in the keyring of the desktop, where there is one -----------
-  const saveKey = async (value: string): Promise<void> => {
-    const safe = value && await safeStorage.isAsyncEncryptionAvailable();
-    store.set('key', safe ? 'safe:' + (await safeStorage.encryptStringAsync(value)).toString('base64') : value && 'plain:' + value);
-  };
-  const loadKey = async (): Promise<string> => {
-    const kept = store.get('key');
-    if (kept.startsWith('safe:')) {
-      const {result, shouldReEncrypt} = await safeStorage.decryptStringAsync(Buffer.from(kept.slice(5), 'base64'));
-      if (shouldReEncrypt) await saveKey(result);
-      return result;
-    }
-    const value = kept.replace(/^plain:/, '');
-    if (value) await saveKey(value); // there may be a keyring now
-    return value;
-  };
-  let key = await loadKey().catch(() => ''); // another keyring: the person has to give it again
-  const checkKey = async (value: string): Promise<void> => {
-    const answer = await fetch((upstream || 'https://openrouter.ai/api') + '/v1/key', {headers: {authorization: `Bearer ${value}`}, signal: AbortSignal.timeout(15000)}).catch(() => {
-      throw new Refused('ต่อ OpenRouter ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่');
-    });
-    if (answer.status === 401 || answer.status === 403) throw new Refused('OpenRouter ไม่รับคีย์นี้ ตรวจว่าคัดลอกมาครบ');
-  };
-
-  const relay = new Relay({key: () => key, spent: (tag, usd) => chats.spent(tag, usd), upstream});
+  const secrets = new Secrets(store);
+  await secrets.load([...PROVIDER_IDS, ...Providers.ownIds(store), 'mcp']);
+  const providers = new Providers(store, secrets, {openrouter: process.env.KIT_UPSTREAM, ollama: process.env.KIT_OLLAMA});
+  const servers = new Servers(secrets, () => store.settings());
+  const relay = new Relay({route: model => providers.route(model), spent: (tag, usd, model) => chats.spent(tag, usd, model)});
   await relay.start();
   const PATH = await shellPath();
-  const chats = new Chats({home, store, relay, query, structuredPatch, tell: news => tell(news), windowOf: id => catalog.windowOf(id), path: PATH});
+  const chats = new Chats({
+    home, store, relay, servers, query, structuredPatch, tell: news => tell(news), path: PATH,
+    about: id => ({window: 128000, images: true, tools: true, ...providers.model(id)}),
+    search: () => {
+      if (!secrets.get('openrouter')) return null;
+      const {url, headers} = providers.route('');
+      return (text, spent) => webSearch(text, {url, headers, spent});
+    }
+  });
   const workspace = new Workspace(PATH);
   const terminals = new Terminals({PATH, tell: news => tell(news)});
   let unsaved = 0;
@@ -89,7 +82,7 @@ const start = async (): Promise<void> => {
   const tell = (news: News): void => {
     if (!window || window.isDestroyed()) return;
     window.webContents.send('news', news);
-    if (!window.isFocused() && Notification.isSupported()) notify(news);
+    if (!window.isFocused() && Notification.isSupported() && store.settings().notify) notify(news);
   };
   const notify = (news: News): void => {
     const waits = news.type === 'chat' && news.chat.state === 'ask';
@@ -113,6 +106,7 @@ const start = async (): Promise<void> => {
   };
   protocol.handle('app', request => {
     const {pathname} = new URL(request.url);
+    if (pathname === '/print') return new Response(printing, {headers: {'content-type': KINDS.html, 'content-security-policy': PRINT_CSP}});
     return pathname.startsWith('/files/') ? file(pathname, path.join(home, 'files')) : file(pathname === '/' ? 'index.html' : pathname, path.join(root, 'dist/ui'));
   });
   protocol.handle('preview', request => {
@@ -169,24 +163,75 @@ const start = async (): Promise<void> => {
   };
 
   // ---- What the window can ask for ------------------------------------------
-  const image = (data: Buffer): string => {
-    const head = data.subarray(0, 12);
-    return head.subarray(0, 4).toString('hex') === '89504e47' ? 'png' : head.subarray(0, 3).toString('hex') === 'ffd8ff' ? 'jpg'
-      : head.subarray(0, 4).toString() === 'GIF8' ? 'gif' : head.subarray(0, 4).toString() === 'RIFF' && head.subarray(8).toString() === 'WEBP' ? 'webp' : '';
-  };
-  const attach = (title: string, data: Buffer): Attachment => {
-    const type = image(data);
-    if (data.length > (type ? MAX_IMAGE : MAX_TEXT)) throw new Refused(`${title}: ไฟล์ใหญ่เกินไป (รูปไม่เกิน 5 MB ข้อความไม่เกิน 300 KB)`);
-    if (!type) {
-      try {
-        if (new TextDecoder('utf-8', {fatal: true}).decode(data).includes('\0')) throw new Error();
-      } catch {
-        throw new Refused(`${title}: แนบได้เฉพาะรูปภาพ (PNG, JPEG, GIF, WebP) PDF และไฟล์ข้อความ`);
-      }
-    }
-    const name = `${createHash('sha256').update(data).digest('hex').slice(0, 32)}.${type || 'txt'}`;
+  const keep = (title: string, data: Buffer, kind: string): Attachment => {
+    const name = `${createHash('sha256').update(data).digest('hex').slice(0, 32)}.${kind}`;
     fs.writeFileSync(path.join(home, 'files', name), data, {mode: 0o600});
-    return {name, title: title.slice(0, 200), kind: type ? 'image' : 'text'};
+    return {name, title: title.slice(0, 200), kind: kind === 'txt' ? 'text' : 'image'};
+  };
+  const attach = async (title: string, data: Buffer, pictures: boolean): Promise<Actions['attach'][1]> => {
+    const type = pictureType(data);
+    if (type) {
+      if (data.length > MAX_IMAGE) throw new Refused(`${title}: รูปใหญ่เกินไป (ไม่เกิน 5 MB)`);
+      return {files: [keep(title, data, type)], note: ''};
+    }
+    if (isDocument(title)) {
+      if (data.length > MAX_DOCUMENT) throw new Refused(`${title}: ไฟล์ใหญ่เกินไป (ไม่เกิน 100 MB)`);
+      const document = await readDocument(title, data, PATH).catch((e: Error) => {
+        throw new Refused(`${title}: ${e.message}`);
+      });
+      const shown = pictures ? document.pictures.slice(0, MAX_PICTURES) : [];
+      const left = [document.left, !pictures && document.pictures.length ? `รูปในไฟล์ ${document.pictures.length} รูป เพราะโมเดลที่เลือกดูรูปไม่ได้` : ''].filter(Boolean).join(' · ');
+      if (!document.text.trim() && !shown.length) throw new Refused(`${title}: ไม่มีข้อความในไฟล์นี้`);
+      return {
+        files: [keep(title, Buffer.from(document.text + (left ? `\n[ไม่ได้แนบ: ${left}]\n` : '')), 'txt'), ...shown.map(p => keep(`${title} ${p.name}`, p.data, p.type))],
+        note: left && `${title}: ไม่ได้แนบ ${left}`
+      };
+    }
+    if (data.length > MAX_TEXT) throw new Refused(`${title}: ไฟล์ข้อความยาวเกินไป (ไม่เกิน 300 KB) ถ้าไฟล์อยู่ในเครื่องนี้ บอกที่อยู่ของไฟล์ให้ AI อ่านทีละส่วนได้`);
+    const text = readText(data);
+    if (text === null) throw new Refused(`${title}: อ่านไฟล์ชนิดนี้ไม่ได้ แนบได้ทั้งรูปภาพ PDF Word Excel PowerPoint และไฟล์ข้อความ`);
+    return {files: [keep(title, Buffer.from(text), 'txt')], note: ''};
+  };
+
+  /** An answer or a chat as a file: the kind follows the name that the person gives it */
+  const save = async ({name, markdown, html}: Actions['save'][0]): Promise<string | null> => {
+    const office = hasOffice(PATH);
+    const kinds = [{name: 'PDF', extensions: ['pdf']}, ...(office ? [{name: 'Word', extensions: ['docx']}] : []), {name: 'Markdown', extensions: ['md']}];
+    const {canceled, filePath} = await dialog.showSaveDialog(window!, {
+      title: `บันทึกเป็น ${kinds.map(k => k.name).join(', ')}`, filters: kinds,
+      defaultPath: path.join(store.get('saved') || app.getPath('documents'), name.replace(/[/\\:*?"<>|\0-\x1f]+/g, ' ').trim().slice(0, 80) + '.pdf')
+    });
+    if (canceled || !filePath) return null;
+    const kind = path.extname(filePath).toLowerCase();
+    if (kind !== '.md' && kind !== '.pdf' && !(kind === '.docx' && office)) throw new Refused(`ลงท้ายชื่อไฟล์ด้วย ${kinds.map(k => '.' + k.extensions[0]).join(' ')}`);
+    let data: Buffer | string = markdown;
+    if (kind !== '.md') {
+      const css = fs.readFileSync(path.join(root, 'dist/ui/print.css'), 'utf8');
+      const page = `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>${path.basename(filePath, kind).replace(/[&<>]/g, ' ')}</title><style>${css}</style></head><body>${html}</body></html>`
+        .replace(/src="files\/([\w.]+)"/g, (_, f: string) => `src="data:${KINDS[f.split('.').pop()!]};base64,${fs.readFileSync(path.join(home, 'files', path.basename(f))).toString('base64')}"`);
+      data = kind === '.docx' ? await convert(page, 'html', 'docx:MS Word 2007 XML', PATH, ['--writer', '--infilter=HTML (StarWriter)']) : await print(page);
+    }
+    fs.writeFileSync(filePath, data);
+    store.set('saved', path.dirname(filePath));
+    return filePath;
+  };
+  const print = async (page: string): Promise<Buffer> => {
+    printing = page;
+    const hidden = new BrowserWindow({show: false, webPreferences: {sandbox: true, contextIsolation: true, javascript: false}});
+    try {
+      await hidden.loadURL('app://kit/print');
+      return await hidden.webContents.printToPDF({pageSize: 'A4', printBackground: true, generateTaggedPDF: true, margins: {top: 0.7, bottom: 0.7, left: 0.7, right: 0.7}});
+    } finally {
+      hidden.destroy();
+      printing = '';
+    }
+  };
+  const about = async (): Promise<About> => {
+    const instructions = path.join(app.getPath('home'), '.claude', 'CLAUDE.md');
+    return {
+      version: app.getVersion(), home, instructions: fs.existsSync(instructions) ? instructions : '', sandbox: chats.sandbox, office: hasOffice(PATH),
+      poppler: PATH.split(path.delimiter).some(p => fs.existsSync(path.join(p, 'pdftotext'))), keyring: await safeStorage.isAsyncEncryptionAvailable()
+    };
   };
   const projectAt = (folder: string): string => {
     if (!chats.projects.find(folder)?.exists) throw new Refused('ไม่พบโฟลเดอร์ของโปรเจ็คนี้ หรือไม่ได้อยู่ในรายการแล้ว');
@@ -194,13 +239,16 @@ const start = async (): Promise<void> => {
   };
 
   const actions: {[A in Action]: (body: Actions[A][0]) => Actions[A][1] | Promise<Actions[A][1]>} = {
-    state: (): State => ({hasKey: !!key, settings: store.settings(), projects: chats.projects.list(), chats: chats.list(), spent: store.spent(), sandbox: chats.sandbox}),
+    state: (): State => ({ready: providers.ready(store.settings().model), settings: store.settings(), projects: chats.projects.list(), chats: chats.list(), spent: store.spent(), sandbox: chats.sandbox}),
     open: ({id}) => chats.open(id),
     send: body => {
-      if (!key) throw new Refused('ใส่คีย์ OpenRouter ในหน้าตั้งค่าก่อน');
+      providers.route(body.model);
       return chats.send(body);
     },
-    retry: ({id, ...body}) => chats.get(id).retry(body),
+    retry: ({id, ...body}) => {
+      providers.route(body.model);
+      return chats.get(id).retry(body);
+    },
     answer: ({id, ...reply}) => (chats.get(id).reply(reply), null),
     stop: async ({id}) => (await chats.get(id).stop(), null),
     rewind: ({id, ...body}) => chats.get(id).rewind(body),
@@ -222,18 +270,24 @@ const start = async (): Promise<void> => {
       return null;
     },
     settings: change => {
+      const wrong = change.hosts?.find(h => !/^(\*\.)?[a-z\d-]+(\.[a-z\d-]+)+$/i.test(h));
+      if (wrong) throw new Refused(`${wrong} ไม่ใช่ชื่อเว็บ เขียนแบบ example.com หรือ *.example.com`);
       const settings = store.saveSettings(change);
       nativeTheme.themeSource = settings.theme;
       return settings;
     },
-    key: async ({key: value}) => {
-      if (value) await checkKey(value);
-      await saveKey(value);
-      key = value;
-      return null;
-    },
-    models: ({refresh}) => catalog.list(refresh),
-    attach: ({title, data}) => attach(title, Buffer.from(data)),
+    providers: async () => ({credit: await providers.credit(), list: providers.list()}),
+    saveProvider: body => providers.save(body),
+    removeProvider: async ({id}) => (await providers.remove(id), null),
+    models: ({refresh}) => providers.models(refresh),
+    servers: () => servers.list(),
+    saveServer: async body => (await servers.save(body), null),
+    removeServer: async ({name}) => (await servers.remove(name), null),
+    checkServers: () => chats.checkServers(),
+    costs: () => store.costs(),
+    about,
+    attach: ({title, data, pictures}) => attach(title, Buffer.from(data), pictures),
+    save,
     pdfText: ({data}) => pdfText(data, PATH),
     openPath: ({path: wanted, how}) => {
       if (!fs.existsSync(wanted)) throw new Refused('ไม่พบไฟล์นี้แล้ว');
@@ -273,7 +327,7 @@ const start = async (): Promise<void> => {
     try {
       return {value: await (actions[action] as (body: unknown) => unknown)(body)};
     } catch (e) {
-      if (!(e instanceof Refused)) console.error(e);
+      if (!(e instanceof Refused)) console.error(action, e);
       return {error: (e as Error).message};
     }
   });
@@ -285,7 +339,6 @@ const start = async (): Promise<void> => {
     {label: 'โปรแกรม', submenu: [{role: 'quit', label: 'ออก'}]}
   ]));
   open();
-  void catalog.list().catch(() => {});
 
   app.on('second-instance', () => {
     if (window?.isMinimized()) window.restore();

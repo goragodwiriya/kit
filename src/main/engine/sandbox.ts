@@ -51,13 +51,13 @@ function secretsOfOthers(folder: string): string[] {
     .flatMap(p => [p, ...folders(p)]).flatMap(p => SECRETS.map(s => path.join(p, s))).filter(f => fs.existsSync(f));
 }
 
-/** sandbox in the settings of Claude Code. closed: more files that no command may read */
-export function sandboxSettings(folder: string, closed: string[]): Settings['sandbox'] {
+/** sandbox in the settings of Claude Code. closed: more files that no command may read; hosts: more websites it may reach */
+export function sandboxSettings(folder: string, closed: string[], hosts: string[] = []): Settings['sandbox'] {
   const own = (p: string): string => path.join(os.homedir(), p);
   return {
     enabled: true,
     autoAllowBashIfSandboxed: true,
-    network: {allowedDomains: HOSTS},
+    network: {allowedDomains: [...HOSTS, ...hosts]},
     filesystem: {
       allowWrite: ['/tmp', ...['.npm', '.cache'].map(own).filter(p => fs.existsSync(p))],
       denyRead: [...PRIVATE_FILES.map(f => own(f.replace(/^~\/|\/\*\*$/g, ''))).filter(p => fs.existsSync(p)), ...secretsOfOthers(folder), ...closed]

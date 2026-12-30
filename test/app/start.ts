@@ -1,0 +1,64 @@
+/** Starts the real program with a stand-in for OpenRouter. Pictures of it go to $KIT_SHOTS when that is set */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {_electron, type ElectronApplication, type Page} from 'playwright-core';
+import {DEFAULTS, Store} from '../../src/main/store.ts';
+import {fakeModel, type FakeModel} from '../model.ts';
+
+export const root = path.join(import.meta.dirname, '../..');
+
+export interface Started {
+  dir: string;
+  /** Of a project that is on the list */
+  folder: string;
+  model: FakeModel;
+  app: ElectronApplication;
+  page: Page;
+  /** What went wrong in the window */
+  wrong: string[];
+  shot: (name: string) => Promise<void>;
+  ask: (text: string) => Promise<void>;
+  done: () => Promise<unknown>;
+  close: () => Promise<void>;
+}
+
+/** hasKey: a key was given before */
+export const start = async (hasKey: boolean): Promise<Started> => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-app-'));
+  const folder = path.join(dir, 'shop');
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, 'cart.php'), '<?php\n$sum = $price;\n');
+  const model = await fakeModel(() => [{text: 'ok'}]);
+  const home = path.join(dir, 'home');
+  fs.mkdirSync(home);
+  const store = new Store(path.join(home, 'kit.db'));
+  store.saveSettings({models: ['test/model', 'test/other'], model: 'test/model', theme: process.env.KIT_DARK ? 'dark' : 'light', mode: DEFAULTS.mode});
+  store.saveProject({path: folder, name: 'ร้านค้า', mode: 'default', url: 'http://localhost/shop', added: new Date().toISOString()});
+  if (hasKey) store.set('key', 'plain:sk-or-test');
+  store.close();
+  const app = await _electron.launch({args: [root], env: {...process.env as Record<string, string>, KIT_HOME: home, KIT_UPSTREAM: model.url, KIT_OLLAMA: model.url + '/none'}});
+  const page = await app.firstWindow();
+  const wrong: string[] = [];
+  page.setDefaultTimeout(10000);
+  await page.emulateMedia({colorScheme: null}); // the colors that the program chose, not those of the test
+  page.on('pageerror', e => wrong.push(String(e)));
+  page.on('console', m => m.type() === 'error' && wrong.push(m.text()));
+  await page.waitForSelector(hasKey ? '#box' : '#welcome form', {state: 'visible'});
+  return {
+    dir, folder, model, app, page, wrong,
+    shot: async name => {
+      if (process.env.KIT_SHOTS) await page.screenshot({path: path.join(process.env.KIT_SHOTS, name + '.png')});
+    },
+    ask: async text => {
+      await page.fill('#input', text);
+      await page.press('#input', 'Enter');
+    },
+    done: () => page.waitForSelector('.msg.is-bot:last-of-type .acts.is-last', {timeout: 15000}),
+    close: async () => {
+      await app.close();
+      model.close();
+      fs.rmSync(dir, {recursive: true, force: true});
+    }
+  };
+};

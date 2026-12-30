@@ -1,13 +1,18 @@
 /** A stand-in for OpenRouter: answers with what the test has written down, in the format of the Messages API */
 import http from 'node:http';
 import type {AddressInfo} from 'node:net';
+import type {Route} from '../src/main/relay.ts';
 
 export type Block = {text: string} | {tool: string; input: Record<string, unknown>};
+/** How the relay reaches it as OpenRouter */
+export const routeTo = (url: string, change: Partial<Route> = {}) => (model: string): Route => ({name: 'Test', model, api: 'messages', url, headers: {authorization: 'Bearer sk-secret'}, native: true, told: true, images: true, tools: true, price: null, ...change});
+
 export type Say = (request: any) => Block[] | {status: number; error: string} | Promise<Block[]>;
 
 export interface FakeModel {
   url: string;
   requests: any[];
+  searches: any[];
   headers: http.IncomingHttpHeaders[];
   say: Say;
   close(): void;
@@ -18,6 +23,13 @@ export const fakeModel = async (say: Say): Promise<FakeModel> => {
   const server = http.createServer(async (request, response) => {
     const chunks: Buffer[] = [];
     for await (const c of request) chunks.push(c as Buffer);
+    if (request.url === '/v1/chat/completions') { // the web search
+      const body = JSON.parse(Buffer.concat(chunks).toString());
+      fake.searches.push(body);
+      response.writeHead(200, {'content-type': 'application/json'});
+      response.end(JSON.stringify({choices: [{message: {content: 'พบว่าราคา 42 บาท', annotations: [{type: 'url_citation', url_citation: {url: 'https://shop.example/pen', title: 'ปากกา', content: 'ราคา 42 บาท'}}]}}], usage: {cost: 0.005}}));
+      return;
+    }
     if (request.url!.startsWith('/v1/models')) {
       response.writeHead(200, {'content-type': 'application/json'});
       const entry = {context_length: 1000000, pricing: {prompt: '0.0000003', completion: '0.0000012'}, supported_parameters: ['tools'], architecture: {input_modalities: ['text', 'image'], output_modalities: ['text']}};
@@ -26,12 +38,16 @@ export const fakeModel = async (say: Say): Promise<FakeModel> => {
     }
     if (request.url === '/v1/key') {
       response.writeHead(request.headers.authorization === 'Bearer sk-or-test' ? 200 : 401, {'content-type': 'application/json'});
-      response.end('{}');
+      response.end('{"data":{"usage":1.5,"limit_remaining":null}}');
       return;
     }
     if (request.url!.startsWith('/v1/generation')) {
       response.writeHead(200, {'content-type': 'application/json'});
       response.end('{"data":{"total_cost":0.5}}');
+      return;
+    }
+    if (!request.url!.startsWith('/v1/messages')) {
+      response.writeHead(404).end();
       return;
     }
     const body = JSON.parse(Buffer.concat(chunks).toString());
@@ -69,6 +85,7 @@ export const fakeModel = async (say: Say): Promise<FakeModel> => {
   const fake: FakeModel = {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     requests: [],
+    searches: [],
     headers: [],
     say,
     close: () => {

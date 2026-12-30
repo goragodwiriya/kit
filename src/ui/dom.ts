@@ -5,6 +5,7 @@ import arrowUp from 'lucide-static/icons/arrow-up.svg';
 import ban from 'lucide-static/icons/ban.svg';
 import check from 'lucide-static/icons/check.svg';
 import chevron from 'lucide-static/icons/chevron-right.svg';
+import chevronDown from 'lucide-static/icons/chevron-down.svg';
 import code from 'lucide-static/icons/square-code.svg';
 import copy from 'lucide-static/icons/copy.svg';
 import download from 'lucide-static/icons/download.svg';
@@ -13,9 +14,12 @@ import files from 'lucide-static/icons/folder-tree.svg';
 import folder from 'lucide-static/icons/folder.svg';
 import git from 'lucide-static/icons/git-compare.svg';
 import globe from 'lucide-static/icons/globe.svg';
+import info from 'lucide-static/icons/info.svg';
+import key from 'lucide-static/icons/key-round.svg';
 import paperclip from 'lucide-static/icons/paperclip.svg';
 import pencil from 'lucide-static/icons/pencil.svg';
 import play from 'lucide-static/icons/play.svg';
+import plug from 'lucide-static/icons/plug.svg';
 import plus from 'lucide-static/icons/plus.svg';
 import quote from 'lucide-static/icons/message-square-quote.svg';
 import refresh from 'lucide-static/icons/refresh-cw.svg';
@@ -23,18 +27,24 @@ import search from 'lucide-static/icons/search.svg';
 import settings from 'lucide-static/icons/settings.svg';
 import shield from 'lucide-static/icons/shield.svg';
 import side from 'lucide-static/icons/panel-left.svg';
+import star from 'lucide-static/icons/star.svg';
 import stop from 'lucide-static/icons/square.svg';
 import terminal from 'lucide-static/icons/square-terminal.svg';
 import trash from 'lucide-static/icons/trash-2.svg';
 import undo from 'lucide-static/icons/undo-2.svg';
+import wallet from 'lucide-static/icons/wallet.svg';
+import wrench from 'lucide-static/icons/wrench.svg';
 import x from 'lucide-static/icons/x.svg';
 
-const ICONS = {arrowDown, arrowLeft, arrowUp, ban, check, chevron, code, copy, download, file, files, folder, git, globe, paperclip, pencil, play, plus, quote, refresh, search, settings, shield, side, stop, terminal, trash, undo, x};
+const ICONS = {arrowDown, arrowLeft, arrowUp, ban, check, chevron, chevronDown, code, copy, download, file, files, folder, git, globe, info, key, paperclip, pencil, play, plug, plus, quote, refresh, search, settings, shield, side, star, stop, terminal, trash, undo, wallet, wrench, x};
 export type Icon = keyof typeof ICONS;
 
 export const esc = (value: unknown): string => String(value ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-export const icon = (name: Icon): string => ICONS[name].replace(/<!--[\s\S]*?-->\s*/, '').replace(/\s*(width|height)="24"/g, '').replace(/\s+/g, ' ').replace('<svg', '<svg aria-hidden="true"');
+export const icon = (name: Icon): string => ICONS[name].replace(/<!--[\s\S]*?-->\s*/, '').replace(/\s*(width|height)="24"/g, '').replace(/\s+/g, ' ').replace('<svg', '<svg aria-hidden="true"').trim();
 export const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
+
+/** USD, short */
+export const usd = (n: number): string => (n >= 0.01 ? '$' + n.toFixed(2) : n > 0 ? '< $0.01' : '$0');
 
 /** A message that goes away by itself */
 export const toast = (text: string, style: '' | 'error' = ''): void => {
@@ -42,7 +52,11 @@ export const toast = (text: string, style: '' | 'error' = ''): void => {
   p.textContent = text;
   p.className = style;
   p.onclick = () => p.remove();
-  $('toasts').append(p);
+  const box = $('toasts');
+  box.append(p);
+  // Shown anew it comes before a dialog that was opened later
+  if (box.matches(':popover-open')) box.hidePopover();
+  box.showPopover();
   setTimeout(() => p.remove(), style ? 8000 : 2500);
 };
 

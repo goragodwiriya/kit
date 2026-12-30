@@ -7,6 +7,7 @@ import path from 'node:path';
 import type {PermissionRuleValue, PermissionUpdate} from '@anthropic-ai/claude-agent-sdk';
 import type {structuredPatch as StructuredPatch} from 'diff';
 import type {Part, PartKind, Question} from '../../shared/types.ts';
+import {OWN} from './servers.ts';
 
 export type Input = Record<string, any>;
 interface Hunk {
@@ -144,10 +145,10 @@ export function describe(tool: string, given: unknown, cwd: string): Part & {kin
   } else {
     const mcp = /^mcp__(.+?)__(.+)$/.exec(tool);
     if (mcp) {
-      part.tool = `${mcp[1]} ${mcp[2]}`;
+      part.tool = mcp[1] !== OWN ? `${mcp[1]} ${mcp[2]}` : mcp[2] === 'web_search' ? 'WebSearch' : 'Read';
       part.kind = 'look';
     }
-    part.about = text(input.description ?? input.url ?? input.query ?? input.skill
+    part.about = mcp?.[1] === OWN && input.file_path ? text(file(input.file_path) + (input.pages ? `:${input.pages}` : ''), MAX_ABOUT) : text(input.description ?? input.url ?? input.query ?? input.skill
       ?? Object.values(input).filter(v => ['string', 'number'].includes(typeof v)).join(' '), MAX_ABOUT);
   }
   return part;

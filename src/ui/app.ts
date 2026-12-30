@@ -1,8 +1,11 @@
 /** The window: the list of chats, the chat that is open, and the box to write in */
-import type {Attachment, Bridge, ChatRow, FolderLook, Live, Message, Mode, Model, News, Project, Reply, State} from '../shared/types.ts';
+import type {Attachment, Bridge, ChatRow, FolderLook, Live, Message, Mode, Model, News, Project, Provider, Reply, Settings, State} from '../shared/types.ts';
 import {blocksOf, draw} from './blocks.ts';
-import {$, ask, confirm, esc, icon, toast, type Icon} from './dom.ts';
+import {$, ask, confirm, esc, icon, toast, usd, type Icon} from './dom.ts';
+import {markdown} from './markdown.ts';
+import {Picker, partsOf} from './models.ts';
 import {previewBuild, previewFile, previewKind} from './preview.ts';
+import {bestOf, openSettings, type Section} from './settings.ts';
 import {Tools, type Tool} from './tools.ts';
 
 const {kit} = window as unknown as {kit: Bridge};
@@ -34,6 +37,7 @@ interface Chat {
 
 let state: State;
 let models: Model[] = [];
+let providers: Provider[] = [];
 let now: Chat;
 let editing: Message | null = null;
 let files: Attachment[] = [];
@@ -47,12 +51,13 @@ const input = $<HTMLTextAreaElement>('input');
 const log = $('log');
 const scroller = $('scroll');
 const modeSelect = $<HTMLSelectElement>('mode');
-const modelSelect = $<HTMLSelectElement>('model');
 
 const projectOf = (path: string): Project | undefined => state.projects.find(p => p.path === path);
 const nameOf = (path: string): string => projectOf(path)?.name || path.split('/').pop()!;
-const modelName = (id: string): string => models.find(m => m.id === id)?.name.replace(/^[^:]+: /, '') || id.split('/').pop()!;
-const usd = (n: number): string => (n >= 0.01 ? '$' + n.toFixed(2) : n > 0 ? '< $0.01' : '$0');
+const modelName = (id: string): string => {
+  const known = models.find(m => m.id === id);
+  return known ? partsOf(known)[1] : id.split('/').pop()!.replace(/^.*::/, '');
+};
 /** From the folder of the project, '' when the file is not in it */
 const fromProject = (file: string): string => (now.project && file.startsWith(now.project + '/') ? file.slice(now.project.length + 1) : '');
 const textOf = (m: Message): string => m.text ?? (m.parts || []).filter(p => p.type === 'text').map(p => p.text).join('\n\n');
@@ -121,7 +126,7 @@ const messageHtml = (m: Message, isLast: boolean): string => {
     return (attached ? `<div class="attached">${attached}</div>` : '') + (m.text ? `<div class="bubble">${esc(m.text)}</div>` : '')
       + `<div class="acts">${tool('copy', 'copy', 'คัดลอก')}${now.project ? tool('undo', 'undo', 'ย้อนกลับไปก่อนข้อความนี้') : tool('edit', 'pencil', 'แก้ไขแล้วถามใหม่')}</div>`;
   }
-  return `<div class="work"></div><div class="acts${isLast ? ' is-last' : ''}">${tool('copy', 'copy', 'คัดลอก')}${isLast && !now.project ? tool('retry', 'refresh', 'ตอบใหม่') : ''}`
+  return `<div class="work"></div><div class="acts${isLast ? ' is-last' : ''}">${tool('copy', 'copy', 'คัดลอก')}${tool('save', 'download', 'บันทึกเป็น PDF Word หรือ Markdown')}${isLast && !now.project ? tool('retry', 'refresh', 'ตอบใหม่') : ''}`
     + `<span>${esc([m.model && modelName(m.model), m.cost ? '$' + m.cost.toFixed(m.cost < 0.01 ? 5 : 3) : ''].filter(Boolean).join(' · '))}</span></div>`;
 };
 const follow = (): void => {
@@ -186,15 +191,14 @@ const drawBox = (): void => {
   modeSelect.innerHTML = (now.project ? WORK : TALK).map(m => `<option value="${m}">${MODES[m]}</option>`).join('');
   modeSelect.value = now.mode;
   const {model} = state.settings;
-  const shown = state.settings.models.includes(model) ? state.settings.models : [model, ...state.settings.models];
-  modelSelect.innerHTML = shown.map(id => `<option value="${esc(id)}">${esc(modelName(id))}</option>`).join('') + '<option value="">เลือกโมเดลอื่น…</option>';
-  modelSelect.value = model;
+  $('model').innerHTML = `<span>${esc(modelName(model))}</span>${icon('chevronDown')}`;
   const inside = !!now.project;
   $('hello').textContent = inside ? `จะทำอะไรใน ${nameOf(now.project)} ดี` : 'วันนี้ให้ช่วยเรื่องอะไรดี';
   input.placeholder = inside ? 'บอกสิ่งที่อยากให้ทำ' : 'ถามอะไรก็ได้';
   const notes = !inside ? [] : !project ? ['โฟลเดอร์นี้ไม่ได้อยู่ในรายการโปรเจ็คแล้ว เพิ่มกลับเข้ามาก่อนจึงจะทำต่อได้'] : !project.exists ? ['ไม่พบโฟลเดอร์ของโปรเจ็คนี้แล้ว'] : folderNotes(project, !now.messages.length);
   $('note').hidden = !notes.length;
   $('note').innerHTML = notes.map(esc).join('<br>');
+  $('save_chat').hidden = !now.messages.length;
   $('open_code').hidden = $('open_folder').hidden = !project?.exists;
   $('open_web').hidden = !project?.url;
   $('top').querySelectorAll<HTMLElement>('[data-tool], .gap').forEach(b => (b.hidden = !project?.exists));
@@ -202,8 +206,8 @@ const drawBox = (): void => {
   $('suggest').innerHTML = (inside ? WORK_IDEAS : IDEAS).map(text => `<button type="button">${text}</button>`).join('');
   $('projects').innerHTML = inside ? '' : '<span>ทำงานกับไฟล์จริง:</span>' + projectPaths().filter(projectOf).slice(0, 4).map(path => `<button type="button" data-path="${esc(path)}" title="${esc(path)}">${icon('folder')}${esc(nameOf(path))}</button>`).join('')
     + `<button type="button" data-path="">${icon('plus')}เพิ่มโปรเจ็ค</button>`;
-  $('welcome').hidden = state.hasKey;
-  $('box').hidden = !state.hasKey;
+  $('welcome').hidden = state.ready;
+  $('box').hidden = !state.ready;
 };
 const grow = (): void => {
   input.style.height = 'auto';
@@ -221,6 +225,12 @@ const quote = (text: string): void => {
   input.setSelectionRange(input.value.length, input.value.length);
   input.scrollTop = input.scrollHeight;
 };
+const seesPictures = (): boolean => models.find(m => m.id === state.settings.model)?.images !== false;
+const keep = async (title: string, data: Uint8Array): Promise<void> => {
+  const kept = await call('attach', {title, data, pictures: seesPictures()});
+  files.push(...kept.files);
+  if (kept.note) toast(kept.note, 'error');
+};
 const attachPdf = async (file: File): Promise<void> => {
   if (file.size > 50_000_000) throw new Error(`${file.name}: PDF ใหญ่เกินไป (ไม่เกิน 50 MB)`);
   const {readPdf} = await import('./pdf.ts');
@@ -229,8 +239,8 @@ const attachPdf = async (file: File): Promise<void> => {
     throw new Error(`${file.name}: ${e.message}`);
   });
   const text = pdf.text + (pdf.left.length ? `[ไม่ได้แนบหน้า ${pdf.left.join(', ')} เพราะยาวเกินไป]\n` : '');
-  if (text) files.push(await call('attach', {title: file.name, data: new TextEncoder().encode(text)}));
-  for (const {page, data} of pdf.pictures) files.push(await call('attach', {title: `${file.name} หน้า ${page}.jpg`, data: new Uint8Array(await data.arrayBuffer())}));
+  if (text) await keep(file.name, new TextEncoder().encode(text));
+  for (const {page, data} of pdf.pictures) await keep(`${file.name} หน้า ${page}.jpg`, new Uint8Array(await data.arrayBuffer()));
   if (pdf.left.length) toast(`${file.name}: แนบได้ ${pdf.pages - pdf.left.length} จาก ${pdf.pages} หน้า เพราะยาวเกินไป`, 'error');
 };
 const attach = async (list: Iterable<File>): Promise<void> => {
@@ -240,7 +250,7 @@ const attach = async (list: Iterable<File>): Promise<void> => {
     drawBox();
     try {
       if (file.type === 'application/pdf' || /\.pdf$/i.test(name)) await attachPdf(file);
-      else files.push(await call('attach', {title: name, data: new Uint8Array(await (await smaller(file)).arrayBuffer())}));
+      else await keep(name, new Uint8Array(await (await smaller(file)).arrayBuffer()));
     } finally {
       reading = reading.toSpliced(reading.indexOf(name), 1);
       drawBox();
@@ -248,24 +258,27 @@ const attach = async (list: Iterable<File>): Promise<void> => {
   }
   input.focus();
 };
-/** A photo with more pixels than a model looks at only costs more */
+/** A photo with more pixels than a model looks at only costs more; and models know only four kinds of pictures */
 const smaller = async (file: File): Promise<Blob> => {
   const MAX = 2000;
-  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return file;
-  const picture = await createImageBitmap(file);
-  const scale = MAX / Math.max(picture.width, picture.height);
-  if (scale >= 1) return file;
+  if (!file.type.startsWith('image/') || /^image\/(gif|svg\+xml)$/.test(file.type)) return file;
+  const known = /^image\/(png|jpeg|webp)$/.test(file.type);
+  const picture = await createImageBitmap(file).catch(() => {
+    throw new Error(`${file.name}: เปิดรูปชนิดนี้ไม่ได้ บันทึกเป็น PNG หรือ JPEG ก่อน`);
+  });
+  const scale = Math.min(1, MAX / Math.max(picture.width, picture.height));
+  if (scale === 1 && known) return file;
   const canvas = new OffscreenCanvas(Math.round(picture.width * scale), Math.round(picture.height * scale));
   canvas.getContext('2d')!.drawImage(picture, 0, 0, canvas.width, canvas.height);
-  return canvas.convertToBlob({type: file.type, quality: 0.9});
+  return canvas.convertToBlob({type: known ? file.type : 'image/png', quality: 0.9});
 };
 
 // ---- Asking -----------------------------------------------------------------------
 const send = async (text = input.value.trim(), attached = files): Promise<void> => {
   if (now.live || reading.length || (!text && !attached.length)) return;
   const chat = now;
-  if (attached.some(f => f.kind === 'image') && models.find(m => m.id === state.settings.model)?.images === false) {
-    throw new Error('โมเดลนี้ดูรูปไม่ได้ เลือกโมเดลอื่นก่อน');
+  if (attached.some(f => f.kind === 'image') && !seesPictures()) {
+    throw new Error('โมเดลนี้ดูรูปไม่ได้ เลือกโมเดลอื่น หรือเอารูปออกก่อน');
   }
   if (editing) {
     await call('rewind', {id: chat.id, turn: editing.turn, dry: false});
@@ -455,82 +468,73 @@ const editProject = async (project: Project | null, from = ''): Promise<void> =>
   }
 };
 
-// ---- Settings -----------------------------------------------------------------------
-const price = (n: number): string => '$' + n.toFixed(2);
-const pickModels = async (): Promise<void> => {
-  models = await call('models', {refresh: true});
-  const chosen = new Set(state.settings.models);
-  const done = await ask<string[]>({
-    title: 'โมเดลที่ใช้', ok: 'บันทึก', wide: true,
-    body: '<label>ค้นหา<input type="search" id="find" autofocus placeholder="เช่น deepseek, claude, gemini"></label><p class="comment">ราคาเป็นดอลลาร์ต่อหนึ่งล้านโทเค็น (ส่งเข้า / ตอบกลับ) เลือกตัวที่ต้องการให้อยู่ในรายการ</p><div class="models"></div>',
-    read: () => {
-      if (!chosen.size) throw new Error('เลือกอย่างน้อยหนึ่งโมเดล');
-      return [...chosen];
-    },
-    ready: form => {
-      const box = form.querySelector('.models')!;
-      const find = form.querySelector<HTMLInputElement>('#find')!;
-      const fillIn = (): void => {
-        const words = find.value.toLowerCase().split(/\s+/).filter(Boolean);
-        const hits = models.filter(m => (words.length ? words.every(w => (m.name + ' ' + m.id).toLowerCase().includes(w)) : chosen.has(m.id)));
-        box.innerHTML = hits.slice(0, 100).map(m => `<label><input type="checkbox" value="${esc(m.id)}"${chosen.has(m.id) ? ' checked' : ''}><span><b>${esc(m.name)}</b><small>${esc(m.id)}${m.images ? ' · ดูรูปได้' : ''}</small></span><span class="price">${price(m.input)} / ${price(m.output)}</span></label>`).join('')
-          || '<p>ไม่พบโมเดลที่ตรงกับคำค้น</p>';
-      };
-      find.addEventListener('input', fillIn);
-      box.addEventListener('change', e => {
-        const {value, checked} = e.target as HTMLInputElement;
-        if (checked) chosen.add(value);
-        else chosen.delete(value);
-      });
-      fillIn();
-    }
-  });
-  if (done) {
-    const added = done.find(id => !state.settings.models.includes(id));
-    const model = added || (done.includes(state.settings.model) ? state.settings.model : done[0]);
-    state.settings = await call('settings', {models: done, model});
-  }
+// ---- Models and settings ------------------------------------------------------------
+const saveSettings = async (change: Partial<Settings>): Promise<void> => {
+  state.settings = await call('settings', change);
   drawBox();
 };
-const saveKey = async (key: string): Promise<void> => {
-  if (!key.trim()) throw new Error('วางคีย์ก่อน');
-  await call('key', {key: key.trim()});
-  state.hasKey = true;
+const loadModels = async (refresh = false): Promise<void> => {
+  models = await call('models', {refresh});
+  ({list: providers} = await call('providers', null));
 };
-const editSettings = async (): Promise<void> => {
-  const {settings} = state;
-  const saved = await ask<State['settings']>({
-    title: 'ตั้งค่า', ok: 'บันทึก',
-    body: `<label>คำสั่งที่ใช้กับทุกคำตอบ<textarea name="instructions" rows="4" maxlength="10000" placeholder="เช่น ใช้ PHP 8 กับ Kotchasan เขียนคอมเมนต์เป็นภาษาไทย">${esc(settings.instructions)}</textarea></label>`
-      + `<label>คีย์ OpenRouter<input name="key" type="password" autocomplete="off" placeholder="${state.hasKey ? 'ใส่ไว้แล้ว วางคีย์ใหม่ถ้าต้องการเปลี่ยน' : 'sk-or-…'}"></label>`
-      + `<label>สี<select name="theme">${[['system', 'ตามเครื่อง'], ['light', 'สว่าง'], ['dark', 'มืด']].map(([v, text]) => `<option value="${v}"${v === settings.theme ? ' selected' : ''}>${text}</option>`).join('')}</select></label>`
-      + '<p><button type="button" class="btn" data-models>เลือกโมเดลที่ใช้</button></p>'
-      + (state.sandbox ? '' : '<p class="warning">เครื่องนี้ใช้ sandbox ไม่ได้ (ต้องมี bubblewrap กับ socat) AI จึงต้องถามก่อนรันคำสั่งแทบทุกคำสั่ง</p>'),
-    read: async form => {
-      const data = new FormData(form);
-      if (String(data.get('key')).trim()) await saveKey(String(data.get('key')));
-      return call('settings', {instructions: String(data.get('instructions')).trim(), theme: data.get('theme') as State['settings']['theme']});
-    },
-    ready: (form, close) => {
-      form.querySelector('[data-models]')!.addEventListener('click', () => {
-        close(null);
-        run(pickModels());
-      });
-    }
-  });
-  if (saved) state.settings = saved;
+/** After a change of the providers. added: the one that can be used now, which the chosen model may not be from */
+const providersChanged = async (added?: Provider): Promise<void> => {
+  await loadModels(true).catch(e => toast(e.message, 'error'));
+  const from = models.find(m => m.id === state.settings.model)?.provider;
+  const usable = providers.some(p => p.id === from && (p.hasKey || p.own || p.local));
+  const best = added && !usable && bestOf(models, added.id);
+  if (best) await choose(best.id);
+  state.ready = (await call('state', null)).ready;
   drawBox();
 };
+const choose = (id: string): Promise<void> => saveSettings({model: id, models: state.settings.models.includes(id) ? state.settings.models : [id, ...state.settings.models]});
+const picker = new Picker({
+  button: $('model'),
+  models: () => models,
+  providers: () => providers,
+  settings: () => state.settings,
+  save: async change => saveSettings(change).catch(e => toast(e.message, 'error')),
+  refresh: () => loadModels(true).catch(e => toast(e.message, 'error')),
+  addProvider: () => settings('providers')
+});
+const settings = (section?: Section): void => openSettings({call, run, state: () => state, save: saveSettings, changed: providersChanged, modelName, projectName: nameOf}, section);
 const drawWelcome = (): void => {
-  $('welcome').innerHTML = '<p>Kit คุยกับโมเดลผ่าน OpenRouter วางคีย์ของคุณเพื่อเริ่มใช้ คีย์เก็บไว้ในเครื่องนี้เท่านั้น <a href="https://openrouter.ai/keys" target="_blank">สร้างคีย์</a></p>'
-    + '<form><input type="password" name="key" autocomplete="off" placeholder="sk-or-…" aria-label="คีย์ OpenRouter"><button class="btn is-main">เริ่มใช้</button></form>';
+  const local = providers.find(p => p.local && p.count);
+  $('welcome').innerHTML = '<p>วางคีย์ OpenRouter เพื่อเริ่มใช้ คีย์เดียวคุยได้กับหลายร้อยโมเดล และเก็บไว้ในเครื่องนี้เท่านั้น <a href="https://openrouter.ai/keys" target="_blank">สร้างคีย์</a></p>'
+    + '<form><input type="password" name="key" autocomplete="off" placeholder="sk-or-…" aria-label="คีย์ OpenRouter"><button class="btn is-main">เริ่มใช้</button></form>'
+    + `<p class="row"><button type="button" class="btn" data-do="others">ใช้คีย์ของเจ้าอื่น</button>${local ? `<button type="button" class="btn" data-do="local">ใช้โมเดลในเครื่องนี้ (${esc(local.name)} ${local.count} โมเดล)</button>` : ''}</p>`;
   $('welcome').querySelector('form')!.addEventListener('submit', e => {
     e.preventDefault();
-    run(saveKey(String(new FormData(e.target as HTMLFormElement).get('key'))).then(() => {
-      drawBox();
+    const key = String(new FormData(e.target as HTMLFormElement).get('key')).trim();
+    run((async () => {
+      if (!key) throw new Error('วางคีย์ก่อน');
+      await providersChanged(await call('saveProvider', {id: 'openrouter', key}));
       input.focus();
-    }));
+    })());
   });
+  $('welcome').querySelector<HTMLElement>('[data-do=others]')!.onclick = () => settings('providers');
+  $('welcome').querySelector<HTMLElement>('[data-do=local]')?.addEventListener('click', () => run(choose(bestOf(models, local!.id)!.id).then(() => providersChanged())));
+};
+
+// ---- Saving as a file ------------------------------------------------------------------
+/** Markdown as HTML without the buttons of code blocks */
+const printable = (text: string): string => {
+  const box = document.createElement('div');
+  box.innerHTML = markdown(text);
+  for (const block of box.querySelectorAll<HTMLElement>('.md-code')) {
+    const name = block.dataset.file;
+    block.querySelector('.md-code-head')?.remove();
+    if (name) block.insertAdjacentHTML('beforebegin', `<p class="file">${esc(name)}</p>`);
+  }
+  return box.innerHTML;
+};
+const saveFile = async (name: string, list: Message[]): Promise<void> => {
+  const whole = list.length > 1;
+  const html = list.map(m => (m.role === 'assistant' ? printable(textOf(m)) : `<div class="asked">${esc(m.text)}</div>`
+    + (m.files || []).map(f => (f.kind === 'image' ? `<p><img src="files/${esc(f.name)}" alt="${esc(f.title)}"></p>` : `<p class="file">ไฟล์แนบ: ${esc(f.title)}</p>`)).join(''))).join('\n');
+  const text = list.map(m => (m.role === 'assistant' ? textOf(m) : `**คำถาม**\n\n${m.text || ''}${(m.files || []).map(f => `\n\nไฟล์แนบ: ${f.title}`).join('')}`)).join('\n\n---\n\n');
+  const file = await call('save', {name, markdown: (whole ? `# ${name}\n\n` : '') + text + '\n', html: (whole ? `<h1>${esc(name)}</h1>` : '') + html});
+  if (file) toast(`บันทึกแล้วที่ ${file}`);
 };
 
 // ---- Preview -------------------------------------------------------------------------
@@ -659,7 +663,8 @@ const listen = (): void => {
   if (Number(localStorage.getItem('panel'))) setWide(Number(localStorage.getItem('panel')));
   $('top').querySelectorAll<HTMLElement>('[data-tool]').forEach(b => (b.onclick = () => toggleTool(b.dataset.tool as Tool)));
   $('new').onclick = () => blank();
-  $('settings').onclick = () => run(editSettings());
+  $('settings').onclick = () => settings();
+  $('save_chat').onclick = () => run(saveFile(state.chats.find(c => c.id === now.id)?.title || 'แชต', now.messages));
   $('open_code').onclick = () => run(call('openPath', {path: now.project, how: 'code'}));
   $('open_folder').onclick = () => run(call('openPath', {path: now.project, how: 'folder'}));
   $('open_web').onclick = () => window.open(projectOf(now.project)!.url);
@@ -684,7 +689,7 @@ const listen = (): void => {
   document.addEventListener('dragover', e => e.preventDefault());
   document.addEventListener('drop', e => {
     e.preventDefault();
-    if (e.dataTransfer?.files.length && state.hasKey) run(attach([...e.dataTransfer.files]));
+    if (e.dataTransfer?.files.length && state.ready) run(attach([...e.dataTransfer.files]));
   });
   $('files').addEventListener('click', e => {
     const button = (e.target as Element).closest<HTMLElement>('[data-remove]');
@@ -695,10 +700,6 @@ const listen = (): void => {
   modeSelect.onchange = () => {
     now.mode = modeSelect.value as Mode;
     if (now.mode === 'chat' || now.mode === 'read') run(call('settings', {mode: now.mode}).then(s => (state.settings = s)));
-  };
-  modelSelect.onchange = () => {
-    if (modelSelect.value) run(call('settings', {model: modelSelect.value}).then(s => (state.settings = s)));
-    else run(pickModels().finally(drawBox));
   };
   $('cancel_edit').onclick = () => {
     editing = null;
@@ -782,6 +783,7 @@ const listen = (): void => {
     else if (what === 'retry') run(retry());
     else if (what === 'resume') run(send('ทำต่อ', []));
     else if (what === 'copy') run(copy(textOf(m)));
+    else if (what === 'save') run(saveFile(/^#+ (.+)$/m.exec(textOf(m))?.[1].replace(/[*`_]/g, '') || state.chats.find(c => c.id === now.id)?.title || 'คำตอบ', [m]));
     else if (what === 'preview') run(runPreview(offered.get(button.closest('.md-code')!)!));
     else if (what === 'edit' && !now.live) {
       editing = m;
@@ -794,7 +796,7 @@ const listen = (): void => {
   $('preview_run').onclick = () => previewed && run(runPreview(previewed));
   $('preview').querySelectorAll<HTMLElement>('[data-part]').forEach(b => (b.onclick = () => showPart(b.dataset.part!)));
   document.addEventListener('keydown', e => {
-    if (e.defaultPrevented || document.querySelector('dialog')) return;
+    if (e.defaultPrevented || document.querySelector('dialog, #models:popover-open')) return;
     const place = (e.target as Element).closest('#terminal, #editor')?.id;
     if (e.ctrlKey && e.code === 'Backquote') {
       e.preventDefault();
@@ -807,11 +809,13 @@ const listen = (): void => {
       if (previewed) closePreview();
       else if (editing) $('cancel_edit').click();
       else stop();
-    } else if (e.ctrlKey && !e.altKey && !e.shiftKey && ['n', 'k', 'b', 'e', 'g'].includes(e.key.toLowerCase())) {
+    } else if (e.ctrlKey && !e.altKey && !e.shiftKey && ['n', 'k', 'b', 'e', 'g', 'm', ','].includes(e.key.toLowerCase())) {
       e.preventDefault();
       if (e.key === 'n') blank(now.project);
       else if (e.key === 'e') toggleTool('files');
       else if (e.key === 'g') toggleTool('git');
+      else if (e.key === 'm') state.ready && picker.open();
+      else if (e.key === ',') settings();
       else if (e.key === 'b') setSide(document.body.classList.contains('is-side-closed'));
       else {
         setSide(true);
@@ -834,7 +838,8 @@ const remove = async (chat: ChatRow): Promise<void> => {
 
 state = await call('state', null);
 listen();
-drawWelcome();
 blank();
-models = await call('models', {}).catch(() => []);
+drawWelcome();
+await loadModels().catch(e => toast(e.message, 'error'));
+drawWelcome();
 drawBox();

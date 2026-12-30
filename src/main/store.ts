@@ -1,6 +1,6 @@
 /** Everything that is kept: chats, their messages, what they cost, projects and settings (kit.db) */
 import {DatabaseSync} from 'node:sqlite';
-import type {ChatRow, Message, Mode, Settings, Spent} from '../shared/types.ts';
+import type {ChatRow, Costs, Message, Mode, Settings, Spent} from '../shared/types.ts';
 
 export interface StoredProject {
   path: string;
@@ -29,7 +29,12 @@ export const DEFAULTS: Settings = {
   model: 'deepseek/deepseek-v4.1-flash-1214',
   instructions: '',
   mode: 'read',
-  theme: 'system'
+  theme: 'system',
+  notify: true,
+  webSearch: true,
+  hosts: [],
+  mcpOff: [],
+  mcpTrust: []
 };
 
 /** One line that names a chat */
@@ -55,11 +60,15 @@ export class Store {
         chat TEXT NOT NULL REFERENCES chats (id) ON DELETE CASCADE, seq INTEGER NOT NULL, role TEXT NOT NULL, turn TEXT NOT NULL,
         body TEXT NOT NULL, PRIMARY KEY (chat, seq)
       ) STRICT;
-      CREATE TABLE IF NOT EXISTS costs (at TEXT NOT NULL, chat TEXT NOT NULL, turn TEXT NOT NULL, project TEXT NOT NULL, usd REAL NOT NULL) STRICT;
+      CREATE TABLE IF NOT EXISTS costs (at TEXT NOT NULL, chat TEXT NOT NULL, turn TEXT NOT NULL, project TEXT NOT NULL, usd REAL NOT NULL, model TEXT NOT NULL DEFAULT '') STRICT;
       CREATE INDEX IF NOT EXISTS costs_chat ON costs (chat, turn);
       CREATE TABLE IF NOT EXISTS projects (path TEXT PRIMARY KEY, name TEXT NOT NULL, mode TEXT NOT NULL, url TEXT NOT NULL, added TEXT NOT NULL) STRICT;
       CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
     `);
+    if (!(this.db.prepare('PRAGMA table_info(costs)').all() as {name: string}[]).some(c => c.name === 'model')) { // before version 0.2
+      this.all(() => this.db.exec(`ALTER TABLE costs ADD COLUMN model TEXT NOT NULL DEFAULT '';
+        UPDATE costs SET model = COALESCE((SELECT json_extract(body, '$.model') FROM messages m WHERE m.chat = costs.chat AND m.turn = costs.turn AND role = 'assistant'), '')`));
+    }
   }
 
   close(): void {
@@ -138,8 +147,14 @@ export class Store {
   }
 
   // ---- Costs ----------------------------------------------------------------
-  addCost(chat: string, turn: string, project: string, usd: number, at = new Date().toISOString()): void {
-    this.db.prepare('INSERT INTO costs (at, chat, turn, project, usd) VALUES (?, ?, ?, ?, ?)').run(at, chat, turn, project, usd);
+  addCost(chat: string, turn: string, project: string, usd: number, model = '', at = new Date().toISOString()): void {
+    this.db.prepare('INSERT INTO costs (at, chat, turn, project, usd, model) VALUES (?, ?, ?, ?, ?, ?)').run(at, chat, turn, project, usd, model);
+  }
+
+  /** Money by month, project and model */
+  costs(): Costs {
+    const by = (what: string, order: string): Costs['months'] => this.db.prepare(`SELECT ${what} AS name, SUM(usd) AS usd FROM costs GROUP BY 1 ORDER BY ${order} DESC LIMIT 100`).all() as unknown as Costs['months'];
+    return {months: by("strftime('%Y-%m', at, 'localtime')", '1'), projects: by('project', '2'), models: by('model', '2')};
   }
 
   costOf(chat: string, turn: string): number {

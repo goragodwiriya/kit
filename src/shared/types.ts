@@ -127,13 +127,85 @@ export interface Spent {
 }
 
 export interface Model {
+  /** That of its provider, with "provider::" before it when that is not OpenRouter */
   id: string;
+  provider: string;
   name: string;
-  /** USD for a million tokens */
-  input: number;
-  output: number;
+  /** USD for a million tokens, null when nobody told */
+  input: number | null;
+  output: number | null;
   window: number;
   images: boolean;
+  /** Without them it can only talk */
+  tools: boolean;
+  /** Intelligence index of Artificial Analysis, 0: not measured */
+  score: number;
+  /** Day it came out, or '' */
+  since: string;
+}
+
+/** The two APIs that model providers have: that of Anthropic, and that of OpenAI */
+export type Api = 'messages' | 'chat';
+
+export interface Provider {
+  id: string;
+  name: string;
+  api: Api;
+  url: string;
+  /** Page where keys are made */
+  keys: string;
+  hasKey: boolean;
+  /** On this computer: needs no key and costs nothing */
+  local: boolean;
+  /** Added by the person */
+  own: boolean;
+  /** Models that can be used now */
+  count: number;
+  /** Why the list of its models did not come */
+  problem: string;
+}
+
+/** An MCP server. Values of env and headers never go to the window: what stays KEPT there is not changed */
+export interface Server {
+  name: string;
+  /** Where it comes from: Claude Code of this computer, or added here */
+  from: 'claude' | 'kit';
+  type: 'command' | 'http' | 'sse';
+  /** The program with its arguments, or the address */
+  what: string;
+  /** NAME=value lines */
+  secrets: string;
+  on: boolean;
+  /** Its tools may be used without asking, also those that change something */
+  trusted: boolean;
+}
+export const KEPT = '••••••••';
+
+export interface ServerState {
+  name: string;
+  state: 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled';
+  error: string;
+  tools: {name: string; reads: boolean}[];
+}
+
+export interface Costs {
+  /** By month as 2026-12, the latest first */
+  months: {name: string; usd: number}[];
+  projects: {name: string; usd: number}[];
+  models: {name: string; usd: number}[];
+}
+
+/** What of this computer the program can use, and where its things are */
+export interface About {
+  version: string;
+  home: string;
+  /** Instructions for Claude Code that hold here too, or '' */
+  instructions: string;
+  sandbox: boolean;
+  office: boolean;
+  poppler: boolean;
+  /** Whether keys are kept in the keyring of the desktop */
+  keyring: boolean;
 }
 
 export type Theme = 'system' | 'light' | 'dark';
@@ -146,10 +218,20 @@ export interface Settings {
   /** Mode of new chats without a project */
   mode: 'chat' | 'read';
   theme: Theme;
+  /** Tell when an answer is ready or waits, while the window is behind others */
+  notify: boolean;
+  /** The AI may search the web, through OpenRouter */
+  webSearch: boolean;
+  /** More websites that commands in the sandbox may reach */
+  hosts: string[];
+  /** Names of MCP servers that are switched off, and of those that need no approval */
+  mcpOff: string[];
+  mcpTrust: string[];
 }
 
 export interface State {
-  hasKey: boolean;
+  /** There is a provider to talk to */
+  ready: boolean;
   settings: Settings;
   projects: Project[];
   chats: ChatRow[];
@@ -227,9 +309,24 @@ export interface Actions {
   saveProject: [{path: string; name: string; mode: Mode; url: string}, Project];
   removeProject: [{path: string}, null];
   settings: [Partial<Settings>, Settings];
-  key: [{key: string}, null];
+  /** Credit: what OpenRouter tells about its key */
+  providers: [null, {list: Provider[]; credit: {used: number; left: number | null} | null}];
+  /** Adds or changes one. key: '' takes it away, undefined leaves it */
+  saveProvider: [{id: string; key?: string; name?: string; url?: string; api?: Api}, Provider];
+  removeProvider: [{id: string}, null];
   models: [{refresh?: boolean}, Model[]];
-  attach: [{title: string; data: Uint8Array}, Attachment];
+  servers: [null, Server[]];
+  /** was: its name before, '' for a new one */
+  saveServer: [Pick<Server, 'name' | 'type' | 'what' | 'secrets'> & {was: string}, null];
+  removeServer: [{name: string}, null];
+  /** Starts the MCP servers and asks for their tools */
+  checkServers: [null, ServerState[]];
+  costs: [null, Costs];
+  about: [null, About];
+  /** note: what of the file was left out. pictures: whether the model can see those of a document */
+  attach: [{title: string; data: Uint8Array; pictures: boolean}, {files: Attachment[]; note: string}];
+  /** Saves an answer or a chat where the person says; null when they changed their mind */
+  save: [{name: string; markdown: string; html: string}, string | null];
   /** Text of each page, null when this computer has no program for it */
   pdfText: [{data: Uint8Array}, string[] | null];
   openPath: [{path: string; how: 'code' | 'folder'}, null];

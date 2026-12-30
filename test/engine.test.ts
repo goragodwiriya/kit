@@ -7,25 +7,34 @@ import {after, before, test} from 'node:test';
 import {query} from '@anthropic-ai/claude-agent-sdk';
 import {structuredPatch} from 'diff';
 import {Chats} from '../src/main/engine/chats.ts';
+import {Servers, claudeServers, words} from '../src/main/engine/servers.ts';
 import {Relay} from '../src/main/relay.ts';
 import {Store} from '../src/main/store.ts';
-import type {Ask, Mode, News, Part, Reply} from '../src/shared/types.ts';
-import {fakeModel, lastText, type FakeModel, type Say} from './model.ts';
+import {KEPT, type Ask, type Mode, type News, type Part, type Reply} from '../src/shared/types.ts';
+import {webSearch} from '../src/main/websearch.ts';
+import {docx} from './office.ts';
+import {fakeModel, lastText, routeTo, type FakeModel, type Say} from './model.ts';
 
 let dir: string;
 let model: FakeModel;
 let relay: Relay;
 let store: Store;
 let chats: Chats;
+let servers: Servers;
+let secret = '';
 let hear: (news: News) => void = () => {};
 
 before(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-test-'));
   model = await fakeModel(() => [{text: 'ok'}]);
   store = new Store(path.join(dir, 'kit.db'));
-  relay = new Relay({key: () => 'sk-secret', spent: (tag, usd) => chats.spent(tag, usd), upstream: model.url});
+  relay = new Relay({route: routeTo(model.url), spent: (tag, usd, by) => chats.spent(tag, usd, by)});
   await relay.start();
-  chats = new Chats({home: path.join(dir, 'home'), store, relay, query, structuredPatch, tell: news => hear(news), windowOf: () => 200000});
+  servers = new Servers({get: () => secret, set: async (_, value) => void (secret = value)}, () => store.settings());
+  chats = new Chats({
+    home: path.join(dir, 'home'), store, relay, servers, query, structuredPatch, tell: news => hear(news), about: () => ({window: 200000, images: true, tools: true}),
+    search: () => (text, spent) => webSearch(text, {url: model.url, headers: {}, spent})
+  });
 });
 after(async () => {
   await chats.close();
@@ -81,7 +90,7 @@ test('a chat remembers, costs money, and its last question can be asked again or
   assert.deepEqual(done.message!.parts, [{type: 'text', text: 'จำแล้ว **7**'}]);
   assert.equal(done.message!.cut, undefined);
   assert.equal(model.headers.at(-1)!.authorization, 'Bearer sk-secret');
-  assert.ok(model.requests[0].tools.every((t: any) => ['WebFetch', 'DeferredToolPlaceholder'].includes(t.name)));
+  assert.ok(model.requests[0].tools.every((t: any) => ['WebFetch', 'DeferredToolPlaceholder', 'mcp__kit__web_search'].includes(t.name)));
   assert.equal(store.chat(chat)!.title, 'จำเลข 7 ไว้');
 
   await talk({chat, text: 'เลขอะไร', say: () => [{text: 'เลข 7'}]});
@@ -115,6 +124,60 @@ test('a chat without a project reads files, but not passwords, and changes nothi
   assert.doesNotMatch(JSON.stringify(model.requests), /hunter2/);
   await talk({mode: 'read', say: once('Write', {file_path: path.join(folder, 'new.txt'), content: 'x'})});
   assert.equal(fs.existsSync(path.join(folder, 'new.txt')), false);
+});
+
+test('documents are read, the web is searched and paid, and what the model cannot open is explained', async () => {
+  const folder = project('documents');
+  fs.writeFileSync(path.join(folder, 'งาน.docx'), docx());
+  fs.writeFileSync(path.join(folder, 'งาน.pdf'), '%PDF-1.7');
+  const steps = [[{tool: 'Read', input: {file_path: path.join(folder, 'งาน.pdf')}}], [{tool: 'mcp__kit__read_document', input: {file_path: path.join(folder, 'งาน.docx')}}], [{tool: 'mcp__kit__web_search', input: {query: 'ราคาปากกา'}}], [{text: 'done'}]];
+  const {parts, chat, asks} = await talk({mode: 'read', say: () => steps.shift() as any});
+  const sent = JSON.stringify(model.requests.at(-1));
+  assert.match(sent, /Use mcp__kit__read_document/);
+  assert.match(sent, /ข้อ 1\. หนึ่ง/);
+  assert.match(sent, /"type":"image"/);
+  assert.match(sent, /42 บาท[\s\S]+https:\/\/shop\.example\/pen/);
+  assert.deepEqual(parts.slice(1, 3).map(p => [p.tool, p.about, p.state, p.kind]), [['Read', path.join(folder, 'งาน.docx'), 'ok', 'look'], ['WebSearch', 'ราคาปากกา', 'ok', 'look']]);
+  assert.equal(asks.length, 0);
+  assert.ok(store.costOf(chat, chats.open(chat).messages[0].turn) > 0.005);
+  assert.ok(store.costs().models.some(m => m.name.startsWith('deepseek/')));
+  assert.match(JSON.stringify(model.requests[0].system), /read_document/);
+  store.saveSettings({webSearch: false});
+  await talk({mode: 'chat', say: () => [{text: 'ok'}]});
+  assert.ok(!JSON.stringify(model.requests[0].tools).includes('web_search'));
+  store.saveSettings({webSearch: true});
+});
+
+test('MCP servers: kept encrypted, checked, asked about before they change something, and switched off', async () => {
+  const mcpOff = Object.keys(claudeServers()); // those of the person stay out of the tests
+  store.saveSettings({mcpOff});
+  const server = path.join(import.meta.dirname, 'mcpserver.mjs');
+  await servers.save({was: '', name: 'notes', type: 'command', what: `node "${server}"`, secrets: 'TOKEN=abc'});
+  await assert.rejects(servers.save({was: '', name: 'notes', type: 'command', what: 'x', secrets: ''}), /มีเซิร์ฟเวอร์ชื่อนี้แล้ว/);
+  await assert.rejects(servers.save({was: '', name: 'web', type: 'http', what: 'example.com', secrets: ''}), /https/);
+  const shown = servers.list().find(s => s.name === 'notes')!;
+  assert.deepEqual([shown.secrets, shown.from, shown.on], [`TOKEN=${KEPT}`, 'kit', true]);
+  await servers.save({...shown, was: 'notes'});
+  assert.equal(JSON.parse(secret).notes.env.TOKEN, 'abc');
+  const [state] = (await chats.checkServers()).filter(s => s.name === 'notes');
+  assert.deepEqual([state.state, state.tools.map(t => [t.name, t.reads])], ['connected', [['look', true], ['write', false]]]);
+
+  const steps = (): Say => {
+    const list = [[{tool: 'ToolSearch', input: {query: 'select:mcp__notes__look,mcp__notes__write'}}], [{tool: 'mcp__notes__look', input: {}}], [{tool: 'mcp__notes__write', input: {text: 'x'}}], [{text: 'done'}]];
+    return () => list.shift() as any;
+  };
+  const asked = await talk({mode: 'read', say: steps(), reply: () => ({allow: false})});
+  assert.deepEqual(asked.asks.length, 1);
+  assert.match(JSON.stringify(model.requests.at(-1)), /looked with abc/);
+  assert.doesNotMatch(JSON.stringify(model.requests.at(-1)), /written/);
+  store.saveSettings({mcpTrust: ['notes']});
+  const trusted = await talk({mode: 'read', say: steps()});
+  assert.equal(trusted.asks.length, 0);
+  assert.match(JSON.stringify(model.requests.at(-1)), /written/);
+  store.saveSettings({mcpOff: [...mcpOff, 'notes']});
+  assert.deepEqual(servers.configs(), {});
+  await servers.remove('notes');
+  assert.deepEqual(words(`npx -y "a b" --x='c d' e`), ['npx', '-y', 'a b', '--x=c d', 'e']);
 });
 
 test('a project: edits are made, shown as a diff and can be taken back', async () => {
