@@ -87,6 +87,8 @@ jobs:
         run: |
           Start-Process -Wait release\Kit-Setup-x64.exe /S
           Get-ChildItem "$env:LOCALAPPDATA\Programs"
+          $menu = reg query "HKCU\Software\Classes\Directory\shell\Kit" /ve | Out-String
+          if ($menu -notmatch "Open as a project in Kit") { throw "In the language of Windows: $menu" }
           reg query "HKCU\Software\Classes\Directory\shell\Kit\command"
           reg query "HKCU\Software\Classes\Directory\Background\shell\Kit\command"
           New-Item -ItemType Directory "$env:RUNNER_TEMP\shots"

@@ -158,7 +158,7 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
   const label = (form: HTMLFormElement): void => {
     const command = form.querySelector<HTMLSelectElement>('[name=type]')!.value === 'command';
     form.querySelector('[data-what]')!.textContent = command ? tr('คำสั่งที่เปิดเซิร์ฟเวอร์ (หรือวาง JSON จากคู่มือของเซิร์ฟเวอร์)', 'Command that starts the server (or paste the JSON from its manual)') : tr('ที่อยู่', 'Address');
-    form.querySelector('[data-secrets]')!.textContent = (command ? tr('ตัวแปรแวดล้อม', 'Environment variables') : 'Header') + ` ${tr(`บรรทัดละหนึ่งตัว ${command ? 'ชื่อ=ค่า' : 'เช่น Authorization=Bearer …'} (เก็บแบบเข้ารหัส)`, `One on each line: ${command ? 'NAME=value' : 'Such as Authorization=Bearer …'} (kept encrypted)`)}`;
+    form.querySelector('[data-secrets]')!.textContent = (command ? tr('ตัวแปรแวดล้อม', 'Environment variables') : 'Header') + tr(` บรรทัดละหนึ่งตัว ${command ? 'ชื่อ=ค่า' : 'เช่น Authorization=Bearer …'} (เก็บแบบเข้ารหัส)`, `, one on each line: ${command ? 'NAME=value' : 'such as Authorization=Bearer …'} (kept encrypted)`);
     form.querySelector<HTMLTextAreaElement>('[name=what]')!.placeholder = command ? 'npx -y @modelcontextprotocol/server-filesystem /home/me/notes' : 'https://example.com/mcp';
   };
   /** What was allowed goes with the server, not to another one that gets its name later */

@@ -37,8 +37,9 @@ test('the sample pictures: every file is there, and they are found in Thai and E
   for (const p of images) {
     assert.ok(fs.existsSync(stock.file(p.id)) && fs.existsSync(stock.file(p.id, true)), p.id);
     assert.ok(p.tags.every((t: string) => t in categories), p.id);
+    assert.ok(/[ก-๙]/.test(p.title) && p.title_en && !/[ก-๙]/.test(p.title_en), p.id);
   }
-  for (const words of ['ร้านกาแฟ', 'cafe', 'โรงแรม']) assert.ok(stock.find(words, '').hits.length, words);
+  for (const words of ['ร้านกาแฟ', 'cafe', 'โรงแรม', 'hotel room', 'dentist', 'living room', 'yoga', 'real estate']) assert.ok(stock.find(words, '').hits.length, words);
   assert.ok(stock.find('', 'food').hits.every(p => p.tags.includes('food')));
   assert.match(stock.tell('zzzz', ''), /No picture for that.*food \(/);
 });

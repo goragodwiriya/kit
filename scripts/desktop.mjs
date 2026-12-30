@@ -13,10 +13,11 @@ const write = (name, text) => {
   return file;
 };
 
-console.log(`เพิ่ม Kit ในเมนูโปรแกรมแล้ว: ${write('applications/kit.desktop', `[Desktop Entry]
+console.log(`Kit is in the applications menu now: ${write('applications/kit.desktop', `[Desktop Entry]
 Type=Application
 Name=Kit
-Comment=แชตกับ AI และให้ AI ทำงานกับโค้ดในเครื่อง
+Comment=Chat with AI models that also work on the code of your projects
+Comment[th]=แชตกับ AI และให้ AI ทำงานกับโค้ดในเครื่อง
 Exec="${electron}" "${root}"
 Icon=${path.join(root, 'assets/icon.png')}
 StartupWMClass=kit-ai
@@ -26,8 +27,10 @@ Categories=Development;
 if (['/usr/bin/nemo', '/usr/local/bin/nemo'].some(f => fs.existsSync(f))) {
   write('icons/hicolor/512x512/apps/kit.png', fs.readFileSync(path.join(root, 'assets/icon.png'))); // an action takes the name of an icon only
   const action = (what, selection, extensions, folder) => write(`nemo/actions/kit-${what}.nemo_action`, `[Nemo Action]
-Name=เปิดเป็นโปรเจ็คใน Kit
-Comment=ให้ AI ทำงานกับโฟลเดอร์นี้ใน Kit
+Name=Open as a project in Kit
+Name[th]=เปิดเป็นโปรเจ็คใน Kit
+Comment=Let the AI work on this folder in Kit
+Comment[th]=ให้ AI ทำงานกับโฟลเดอร์นี้ใน Kit
 Exec="${electron}" "${root}" ${folder}
 Selection=${selection}
 Extensions=${extensions};
@@ -36,5 +39,5 @@ Icon-Name=kit
 `);
   action('folder', 's', 'dir', '%F');
   action('here', 'none', 'any', '%P'); // on the empty part of an open folder
-  console.log('คลิกขวาที่โฟลเดอร์ใน Nemo แล้วเลือก “เปิดเป็นโปรเจ็คใน Kit” ได้แล้ว');
+  console.log('Right-click a folder in Nemo to open it as a project in Kit');
 }

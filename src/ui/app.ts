@@ -18,7 +18,7 @@ const run = (work: Promise<unknown>): void => {
 
 const MODES: Record<Mode, string> = {
   read: tr('อ่านโค้ดและข้อมูลในเครื่อง', 'Read code and data on this computer'), chat: tr('แชตอย่างเดียว', 'Only chat'),
-  acceptEdits: tr('ทำงานเอง ถามเฉพาะที่จำเป็น', 'Works on its own, asks only when needed'), default: tr('ถามก่อนแก้ไฟล์และรันคำสั่ง', 'Asks before it edits files and runs commands'), plan: tr('วางแผนก่อน', 'Plans first')
+  acceptEdits: tr('ทำงานเอง ถามเฉพาะที่จำเป็น', 'On its own, asks when needed'), default: tr('ถามก่อนแก้ไฟล์และรันคำสั่ง', 'Asks before edits and commands'), plan: tr('วางแผนก่อน', 'Plans first')
 };
 const TALK: Mode[] = ['read', 'chat'];
 const WORK: Mode[] = ['acceptEdits', 'default', 'plan'];

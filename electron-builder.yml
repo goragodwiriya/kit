@@ -22,8 +22,8 @@ linux:
   executableName: kit-ai
   syncDesktopName: true
   category: Development
-  synopsis: แชตกับ AI และให้ AI ทำงานกับโค้ดในเครื่อง
-  description: Chat with AI models on your own computer, and let them work on the code of your projects. The interface is in Thai.
+  synopsis: Chat with AI models that also work on the code of your projects
+  description: Chat with AI models on your own computer, and let them work on the code of your projects. In English and Thai.
   maintainer: Goragod Wiriya <goragodwiriya@users.noreply.github.com>
   desktop:
     entry:

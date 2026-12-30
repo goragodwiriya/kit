@@ -340,7 +340,7 @@ const start = async (): Promise<void> => {
     settings: change => {
       if (change.limit !== undefined && !(change.limit >= 0 && change.limit <= 100_000)) throw new Refused(tr('วงเงินต้องเป็นตัวเลขตั้งแต่ 0', 'The limit has to be a number from 0'));
       const wrong = change.hosts?.find(h => !/^(\*\.)?[a-z\d-]+(\.[a-z\d-]+)+$/i.test(h));
-      if (wrong) throw new Refused(tr(`${wrong} ไม่ใช่ชื่อเว็บ เขียนแบบ example.com หรือ *.example.com`, `${wrong} is not a website. Write it like example.com or *.example.com`));
+      if (wrong) throw new Refused(tr(`“${wrong}” ไม่ใช่ชื่อเว็บ เขียนแบบ example.com หรือ *.example.com`, `“${wrong}” is not a website. Write it like example.com or *.example.com`));
       const settings = store.saveSettings(change);
       nativeTheme.themeSource = settings.theme;
       const before = language();

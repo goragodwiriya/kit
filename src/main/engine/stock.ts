@@ -5,7 +5,7 @@ import path from 'node:path';
 interface Picture {
   id: string;
   title: string;
-  title_en?: string;
+  title_en: string;
   tags: string[];
   width: number;
   height: number;
@@ -46,7 +46,7 @@ export class Stock {
     const words = text.toLowerCase().split(/[\s,/|]+/).filter(w => w.length > 1).map(whole => ({whole, pieces: piecesOf(whole)}));
     const {images, categories} = this.catalog;
     const scored = images.filter(p => !category || p.tags.includes(category)).map(p => {
-      const name = `${p.id.replace(/-/g, ' ')} ${p.title} ${p.title_en || ''}`.toLowerCase();
+      const name = `${p.id.replace(/-/g, ' ')} ${p.title} ${p.title_en}`.toLowerCase();
       const about = p.tags.map(t => `${t} ${categories[t]}`).join(' ').toLowerCase();
       return {p, score: words.reduce((sum, w) => sum + (name.includes(w.whole) ? 4 : about.includes(w.whole) ? 1 : 0) + w.pieces.reduce((n, piece) => n + (name.includes(piece) ? 2 : 0), 0), 0)};
     }).filter(s => !words.length || s.score).sort((a, b) => b.score - a.score);
@@ -60,6 +60,6 @@ export class Stock {
     if (!hits.length) {
       return `No picture for that. Try other words, Thai or English, or list a category: ${Object.entries(categories).map(([id, name]) => `${id} (${name}, ${images.filter(p => p.tags.includes(id)).length})`).join(', ')}`;
     }
-    return hits.map(p => `${this.file(p.id)} | ${p.width}x${p.height} | ${p.title}${p.title_en ? ` / ${p.title_en}` : ''} | ${p.tags.join(', ')}`).join('\n') + (more ? `\n(${more} more: use narrower words)` : '');
+    return hits.map(p => `${this.file(p.id)} | ${p.width}x${p.height} | ${p.title} / ${p.title_en} | ${p.tags.join(', ')}`).join('\n') + (more ? `\n(${more} more: use narrower words)` : '');
   }
 }
