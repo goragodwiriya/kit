@@ -41,7 +41,7 @@ The screens are in English and Thai. Kit follows the language of the computer: T
 ## Two kinds of chat
 
 - **Other chats** can't edit files or run commands. With *Read code and data on this computer*, the AI reads files and uses MCP tools, and asks before it uses a tool that can change data. *Only chat* talks and opens the web pages you link to, and costs the least.
-- **Chats in a project** work on the files in the folder with the Claude Agent SDK. The AI can work on its own, ask before edits, or plan first.
+- **Chats in a project** work on the files in the folder. The AI can work on its own, ask before edits, or plan first.
 
 In a project, commands run in a sandbox without asking. They can read this computer, change only the folder of the project and `/tmp`, and reach only web servers on this computer and package registries. In every mode, Kit still asks about what can't be taken back (such as `git push`, `git reset --hard` or deleting a whole folder), what leaves the folder or the sandbox, and commands that name files with passwords. A command that you allow runs with all the rights of your account. Windows has no sandbox, so there Kit asks before it runs a command, except for simple ones that only read or write files in the project.
 
@@ -50,6 +50,8 @@ In a project, commands run in a sandbox without asking. They can read this compu
 **Long chats.** The first part of a chat is summarized before the model is full, for large models and for small ones on your computer (tried down to 32,000 tokens). From halfway, *Chat memory …%* appears next to the name of the model. Click it to summarize right away: the next answers are cheaper and faster, but the AI remembers fewer details. You can still read every message.
 
 **Check the work.** This button below the last answer that changed files has a second AI, which hasn't seen the chat, look at the work with fresh eyes and fix what is really wrong. It uses the model of the chat, or a better one that you choose in *Settings → Tools of the AI*.
+
+**Two engines.** The engine is the part that talks to the model, edits files and runs commands. Kit uses Claude Code by Anthropic. Kit's own engine is on trial: it does the same work and passes the same tests, but has done less of it so far. Choose it for new chats in *Settings → Tools of the AI*; older chats stay with the engine they have. Once you try it, a button beside the name of each chat shows its engine and lets another one go on. That one reads what was said, but not the files and outputs that were opened.
 
 Shortcuts: `Ctrl+N` new chat · `Ctrl+K` search · `Ctrl+B` hide the list · `Ctrl+M` choose a model · `Ctrl+,` settings · `Esc` stop
 
@@ -120,7 +122,7 @@ Under *Settings → Tools of the AI*, turn web search (about $0.006 a time throu
 
 ## Where your data is
 
-In `~/.config/Kit`, or `%APPDATA%\Kit` on Windows (change it with `KIT_HOME`). `kit.db` holds chats, costs and settings, `files/` the attached files and pictures, and `claude/` the memory of Claude Code. API keys and the settings and sign-ins of MCP are encrypted with the keyring of the desktop or of Windows. On a computer without a keyring, keys are kept as plain text in `kit.db`, which only your account can read.
+In `~/.config/Kit`, or `%APPDATA%\Kit` on Windows (change it with `KIT_HOME`). `kit.db` holds chats, costs and settings, `files/` the attached files and pictures, and `claude/` and `kit/` what each engine remembers of the chats. API keys and the settings and sign-ins of MCP are encrypted with the keyring of the desktop or of Windows. On a computer without a keyring, keys are kept as plain text in `kit.db`, which only your account can read.
 
 In *Settings → Backup*, choose a folder, and once a day Kit copies your chats, costs, settings and pictures there. It keeps the last 14 days, and you can restore a copy from the same page. The copies hold no API keys, MCP settings or sign-ins.
 
@@ -128,12 +130,12 @@ What you type, the files the AI reads and the results of commands go to the prov
 
 ## How it is built
 
-Electron and TypeScript, with the Claude Agent SDK as the part that reads and edits files.
+Electron and TypeScript. An engine of its own process reads and edits files: Claude Code through the Claude Agent SDK, or Kit's own.
 
 | File | What it does |
 |---|---|
 | `src/main/main.ts` | The window, the keys, and everything the screens can ask for |
-| `src/main/relay.ts` | Stands between Claude Code and the model providers on `127.0.0.1`: keys never reach the AI or the commands it runs, and the cost of every request is kept |
+| `src/main/relay.ts` | Stands between the engine and the model providers on `127.0.0.1`: keys never reach the AI or the commands it runs, and the cost of every request is kept |
 | `src/main/providers.ts`, `src/main/translate.ts` | The providers, the list of models and prices, and the translation from Messages to Chat Completions |
 | `src/main/secrets.ts` | Encrypted keys and settings |
 | `src/main/claude.ts` | Downloads Claude Code from npm and checks that it matches the original |
@@ -146,6 +148,7 @@ Electron and TypeScript, with the Claude Agent SDK as the part that reads and ed
 | `src/main/engine/` | Chats, approvals, the sandbox, projects, MCP servers, Kit's own tools, pictures in chats, and what catches a model that repeats the same step |
 | `src/main/engine/engine.ts` | What Kit wants of an engine: the part that asks the model, runs the tools and remembers the chat |
 | `src/main/engine/claude/` | Claude Code as such an engine. Nothing else in Kit knows the Claude Agent SDK |
+| `src/main/engine/kit/` | Kit's own engine. `engine.ts` starts a process for every answer (`worker.ts`), in which `work.ts` asks the model and runs the tools in `tools/`. `session.ts` keeps the messages, and the files as they were; `settings.ts` reads what a project says in `.claude/` and `CLAUDE.md` |
 | `src/main/workspace.ts`, `src/main/git.ts`, `src/main/terminals.ts` | The files, Git and terminal of the panel |
 | `src/main/pdftext.ts`, `src/ui/pdf.ts` | Read PDF files with Poppler or PDF.js |
 | `src/ui/` | The screens, without a framework. `models.ts` the list of models, `settings.ts` the settings, `tools.ts` and `git.ts` the panel. `editor.ts` (CodeMirror) and `terminal.ts` (xterm.js) are loaded when they are used |
@@ -155,6 +158,7 @@ Electron and TypeScript, with the Claude Agent SDK as the part that reads and ed
 ```bash
 npm run check                  # checks the types
 npm test                       # uses a pretend model and costs nothing (needs the browser for tests)
+                               # *.kit.test.ts are the same tests with Kit's own engine
 xvfb-run -a npm run test:app   # opens the real app on a virtual screen (KIT_SHOTS=folder keeps pictures)
 ```
 
@@ -164,4 +168,4 @@ GitHub Actions tests every push on Linux and Windows, then installs and uses the
 
 ## License
 
-The code of Kit is under the [MIT](LICENSE) license. Kit is an independent project, neither made nor endorsed by Anthropic. Claude Code and the Claude Agent SDK belong to Anthropic and are used under [its terms](https://code.claude.com/docs/en/legal-and-compliance). The Anuphan font on the project page is under the [OFL 1.1](docs/site/OFL-Anuphan.txt).
+The code of Kit is under the [MIT](LICENSE) license. Kit is an independent project, neither made nor endorsed by Anthropic. Claude Code and the Claude Agent SDK belong to Anthropic and are used under [its terms](https://code.claude.com/docs/en/legal-and-compliance). Kit's own engine has none of their code; it runs commands in [sandbox-runtime](https://github.com/anthropics/sandbox-runtime) (Apache-2.0) and searches with [ripgrep](https://github.com/BurntSushi/ripgrep) (MIT). The Anuphan font on the project page is under the [OFL 1.1](docs/site/OFL-Anuphan.txt).

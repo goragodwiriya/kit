@@ -6,13 +6,14 @@ import {after, before} from 'node:test';
 import {structuredPatch} from 'diff';
 import {Chats, type ChatsOptions} from '../src/main/engine/chats.ts';
 import {ClaudeEngine} from '../src/main/engine/claude/engine.ts';
+import {KitEngine} from '../src/main/engine/kit/engine.ts';
 import {Logins} from '../src/main/engine/logins.ts';
 import {Servers} from '../src/main/engine/servers.ts';
 import {Relay} from '../src/main/relay.ts';
 import {Store} from '../src/main/store.ts';
 import type {Ask, Mode, News, Part, Reply} from '../src/shared/types.ts';
 import {webSearch} from '../src/main/websearch.ts';
-import {away, fakeModel, routeTo, temporary, type FakeModel, type Say} from './model.ts';
+import {away, fakeModel, KIT, routeTo, temporary, type FakeModel, type Say} from './model.ts';
 
 export let dir: string;
 export let model: FakeModel;
@@ -36,12 +37,13 @@ before(async () => {
   dir = temporary('kit-test-');
   model = await fakeModel(() => [{text: 'ok'}]);
   store = new Store(path.join(dir, 'kit.db'));
+  store.saveSettings({engine: KIT ? 'kit' : 'claude'});
   relay = new Relay({route: routeTo(model.url), spent: (tag, usd, by) => chats.spent(tag, usd, by), mcp: (name, request, response) => servers.pass(name, request, response)});
   await relay.start();
   const secrets = {get: (name: string) => secret[name] || '', set: async (name: string, value: string) => void (secret[name] = value)};
   servers = new Servers(secrets, () => store.settings(), new Logins(secrets, url => set.browse(url)));
   chats = new Chats({
-    home: path.join(dir, 'home'), store, relay, servers, structuredPatch, engine: new ClaudeEngine({home: path.join(dir, 'home')}), tell: news => hear(news), about: () => ({window: set.window, images: true, tools: true}),
+    home: path.join(dir, 'home'), store, relay, servers, structuredPatch, engines: {claude: new ClaudeEngine({home: path.join(dir, 'home')}), kit: new KitEngine({home: path.join(dir, 'home')})}, tell: news => hear(news), about: () => ({window: set.window, images: true, tools: true}),
     root: path.join(import.meta.dirname, '..'), browser: () => set.browser(), draw: () => set.draw,
     search: () => (text, spent) => webSearch(text, {url: model.url, headers: {}, spent})
   });

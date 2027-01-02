@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {_electron, type ElectronApplication, type Page} from 'playwright-core';
 import {DEFAULTS, Store} from '../../src/main/store.ts';
-import {away, fakeModel, temporary, type FakeModel} from '../model.ts';
+import {away, fakeModel, KIT, temporary, type FakeModel} from '../model.ts';
 
 export const root = path.join(import.meta.dirname, '../..');
 
@@ -48,7 +48,7 @@ export const start = async (hasKey: boolean, opened = '', language = 'th'): Prom
   const home = path.join(dir, 'home');
   fs.mkdirSync(home);
   const store = new Store(path.join(home, 'kit.db'));
-  store.saveSettings({models: ['test/model', 'test/other'], model: 'test/model', theme: process.env.KIT_DARK ? 'dark' : 'light', mode: DEFAULTS.mode});
+  store.saveSettings({models: ['test/model', 'test/other'], model: 'test/model', engine: KIT ? 'kit' : 'claude', theme: process.env.KIT_DARK ? 'dark' : 'light', mode: DEFAULTS.mode});
   store.saveProject({path: folder, name: 'ร้านค้า', mode: 'default', url: 'http://localhost/shop', added: new Date().toISOString()});
   if (hasKey) store.set('key', 'plain:sk-or-test');
   store.close();

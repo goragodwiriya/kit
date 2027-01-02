@@ -294,6 +294,20 @@ input:not([type=checkbox], [type=radio]), textarea, dialog select {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+#engine_of {
+  flex: none;
+  padding: .1rem .6rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: .8rem;
+  cursor: pointer;
+}
+#engine_of:hover {
+  color: inherit;
+}
 #scroll {
   flex: 1;
   min-height: 0;

@@ -192,3 +192,37 @@ test('an MCP server to sign in to: in the browser, stopped, and with a client id
     cloud.close();
   }
 });
+
+test('the other engine: for new chats in the settings, and for one chat with the button beside its name', async () => {
+  const choose = async (engine: string): Promise<void> => {
+    await page.keyboard.press('Control+,');
+    await page.click('[data-section=tools]');
+    await page.selectOption('dialog [name=engine]', engine);
+    await shot('17-engine');
+    await page.click('dialog [data-close]');
+  };
+  const before = await page.evaluate(async () => (await (window as any).kit.call('state', null)).settings.engine);
+  await choose('claude');
+  await page.click('#new');
+  model.say = () => [{text: 'คำตอบแรก'}];
+  await ask('คำถามแรก');
+  await done();
+  assert.equal(await page.isVisible('#engine_of'), false); // nothing new for who does not try it
+  await choose('kit');
+  assert.equal(await page.textContent('#engine_of'), 'Claude Code'); // the chat goes on as it began
+  await page.click('#engine_of');
+  await shot('18-change-engine');
+  await page.click('dialog .is-main');
+  await page.waitForFunction(() => /Kit/.test(document.querySelector('#engine_of')!.textContent!));
+  model.say = () => [{text: 'คำตอบที่สอง'}];
+  await ask('คำถามที่สอง');
+  await page.waitForFunction(() => /คำตอบที่สอง/.test(document.querySelector('.msg.is-bot:last-of-type')?.textContent || '') && document.querySelector('.msg.is-bot:last-of-type .acts.is-last'));
+  assert.match(JSON.stringify(model.requests.at(-1).messages), /คำถามแรก.+คำตอบแรก.+คำถามที่สอง/);
+  await shot('19-kit-engine');
+  await page.click('#new');
+  await ask('แชตใหม่');
+  await done();
+  assert.match(await page.textContent('#engine_of') || '', /ทดลอง/);
+  await choose(before);
+  assert.deepEqual(wrong, []);
+});

@@ -11,10 +11,18 @@ export const WINDOWS = process.platform === 'win32';
 export const temporary = (name: string): string => fs.realpathSync.native(fs.mkdtempSync(path.join(WINDOWS ? os.homedir() : os.tmpdir(), name)));
 /** Windows lets nobody delete what a program that just ended still holds */
 export const away = (dir: string): void => fs.rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
+/** Which engine does the work: the same tests are for both of them */
+export const KIT = process.env.KIT_ENGINE === 'kit';
 /** Where Claude Code wants the plan */
-export const planFile = (request: any): string => JSON.parse(`"${(WINDOWS ? /[A-Z]:(?:\\\\[^\\"\s`]+)*\\\\claude\\\\plans\\\\[\w-]+\.md/ : /[^\s"\\`]+\/claude\/plans\/[\w-]+\.md/).exec(JSON.stringify(request))![0]}"`);
+const planFile = (request: any): string => JSON.parse(`"${(WINDOWS ? /[A-Z]:(?:\\\\[^\\"\s`]+)*\\\\claude\\\\plans\\\\[\w-]+\.md/ : /[^\s"\\`]+\/claude\/plans\/[\w-]+\.md/).exec(JSON.stringify(request))![0]}"`);
+/** The model shows its plan. Claude Code has it written into a file before */
+export const planWith = (plan: string): Say[] => (KIT ? [() => [{tool: 'ExitPlanMode', input: {plan}}]] : [
+  request => [{tool: 'Write', input: {file_path: planFile(request), content: plan}}],
+  () => [{tool: 'ExitPlanMode', input: {}}]
+]);
 
-export type Block = {text: string} | {tool: string; input: Record<string, unknown>};
+/** raw: the input as it is written, when that is no JSON. stop: why it ended. lost: the line breaks here */
+export type Block = {text: string} | {tool: string; input: Record<string, unknown>; raw?: string} | {thinking: string} | {stop: string} | {lost: true};
 /** How the relay reaches it as OpenRouter */
 export const routeTo = (url: string, change: Partial<Route> = {}) => (model: string): Route => ({name: 'Test', model, api: 'messages', url, headers: {authorization: 'Bearer sk-secret'}, native: true, told: true, images: true, tools: true, price: null, ...change});
 
@@ -85,8 +93,18 @@ export const fakeModel = async (say: Say): Promise<FakeModel> => {
     response.writeHead(200, {'content-type': 'text/event-stream'});
     const send = (type: string, data: object) => response.write(`event: ${type}\ndata: ${JSON.stringify({type, ...data})}\n\n`);
     send('message_start', {message: {id, type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, stop_sequence: null, usage: {input_tokens: fake.tokens, output_tokens: 0}}});
+    let stop = blocks.some(b => 'tool' in b) ? 'tool_use' : 'end_turn';
     for (const [index, block] of blocks.entries()) {
-      if ('text' in block) {
+      if ('stop' in block) {
+        ({stop} = block);
+        continue;
+      }
+      if ('lost' in block) return void response.destroy();
+      if ('thinking' in block) {
+        send('content_block_start', {index, content_block: {type: 'thinking', thinking: ''}});
+        send('content_block_delta', {index, delta: {type: 'thinking_delta', thinking: block.thinking}});
+        send('content_block_delta', {index, delta: {type: 'signature_delta', signature: 'signed'}});
+      } else if ('text' in block) {
         send('content_block_start', {index, content_block: {type: 'text', text: ''}});
         for (const text of block.text.match(/[\s\S]{1,20}/g) || []) {
           if (response.destroyed) return;
@@ -95,11 +113,11 @@ export const fakeModel = async (say: Say): Promise<FakeModel> => {
         }
       } else {
         send('content_block_start', {index, content_block: {type: 'tool_use', id: `toolu_${calls}_${index}`, name: block.tool, input: {}}});
-        send('content_block_delta', {index, delta: {type: 'input_json_delta', partial_json: JSON.stringify(block.input)}});
+        send('content_block_delta', {index, delta: {type: 'input_json_delta', partial_json: block.raw ?? JSON.stringify(block.input)}});
       }
       send('content_block_stop', {index});
     }
-    send('message_delta', {delta: {stop_reason: blocks.some(b => 'tool' in b) ? 'tool_use' : 'end_turn', stop_sequence: null}, usage: {input_tokens: fake.tokens, output_tokens: 5, cost: 0.001}});
+    send('message_delta', {delta: {stop_reason: stop, stop_sequence: null}, usage: {input_tokens: fake.tokens, output_tokens: 5, cost: 0.001}});
     send('message_stop', {});
     response.end();
   });

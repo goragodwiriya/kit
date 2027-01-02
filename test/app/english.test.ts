@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {after, before, test} from 'node:test';
-import {planFile, type Say} from '../model.ts';
+import {planWith, type Say} from '../model.ts';
 import {start, type Started} from './start.ts';
 
 let kit: Started;
@@ -148,7 +148,7 @@ test('work in a project: reading, an edit, a command, a question, a plan, and wh
   assert.match(await page.textContent('.problem') || '', /^The credit at OpenRouter/, 'without what Claude Code writes before it');
   await english('13-problem');
   await page.selectOption('#mode', 'plan');
-  const plan: Say[] = [request => [{tool: 'Write', input: {file_path: planFile(request), content: '1. Add the tax'}}], () => [{tool: 'ExitPlanMode', input: {}}], () => [{text: 'Good'}]];
+  const plan: Say[] = [...planWith('1. Add the tax'), () => [{text: 'Good'}]];
   model.say = request => plan.shift()!(request);
   await ask('Plan the tax');
   await page.waitForSelector('.ask', {timeout: 15000});

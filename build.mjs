@@ -3,8 +3,10 @@ import {build} from 'esbuild';
 
 fs.rmSync('dist', {recursive: true, force: true});
 const common = {bundle: true, logLevel: 'warning', sourcemap: true, target: 'es2024'};
-const [, , ui] = await Promise.all([
+const [, , , ui] = await Promise.all([
   build({...common, entryPoints: {main: 'src/main/main.ts'}, outdir: 'dist', platform: 'node', format: 'esm', packages: 'external', external: ['electron']}),
+  // Every answer starts one: as a single file it is there in a third of the time
+  build({...common, entryPoints: {worker: 'src/main/engine/kit/worker.ts'}, outdir: 'dist', platform: 'node', format: 'esm', external: ['@anthropic-ai/sandbox-runtime', '@vscode/ripgrep'], banner: {js: "import {createRequire} from 'node:module'; const require = createRequire(import.meta.url);"}}),
   build({...common, entryPoints: {preload: 'src/main/preload.ts'}, outdir: 'dist', platform: 'node', format: 'cjs', outExtension: {'.js': '.cjs'}, external: ['electron']}),
   // What only some people open, such as the editor, is a file of its own
   build({...common, entryPoints: {ui: 'src/ui/app.ts', pdfworker: 'pdfjs-dist/build/pdf.worker.mjs'}, outdir: 'dist/ui', platform: 'browser', format: 'esm', splitting: true, chunkNames: '[name]-[hash]', loader: {'.svg': 'text'}, minify: true, metafile: true})

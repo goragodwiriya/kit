@@ -4,7 +4,7 @@ import path from 'node:path';
 import {execFile, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {promisify} from 'node:util';
-import {BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, net, protocol, safeStorage, shell} from 'electron';
+import {BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeImage, nativeTheme, net, protocol, safeStorage, shell} from 'electron';
 import {structuredPatch} from 'diff';
 import type {About, Action, Actions, Attachment, News, State} from '../shared/types.ts';
 import {Backups} from './backup.ts';
@@ -15,6 +15,7 @@ import {draw, drawers} from './drawing.ts';
 import {Git} from './git.ts';
 import {Chats} from './engine/chats.ts';
 import {ClaudeEngine} from './engine/claude/engine.ts';
+import {KitEngine} from './engine/kit/engine.ts';
 import {keepFile, sweepFiles} from './engine/pictures.ts';
 import {Refused, look, resolve} from './engine/projects.ts';
 import {Logins} from './engine/logins.ts';
@@ -33,6 +34,9 @@ const MAX_TEXT = 300_000;
 const MAX_IMAGE = 5_000_000;
 const MAX_DOCUMENT = 100_000_000;
 const TEXT = ';charset=utf-8';
+/** More than this a model does not see, and some refuse it */
+const MAX_SEEN = 1568;
+const MAX_SENT = 3_500_000;
 const KINDS: Record<string, string> = {html: 'text/html' + TEXT, js: 'text/javascript' + TEXT, css: 'text/css' + TEXT, svg: 'image/svg+xml' + TEXT, png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', txt: 'text/plain' + TEXT, wasm: 'application/wasm'};
 /** wasm: decoders for pictures in PDF files */
 const PAGE_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src preview:; base-uri 'none'; form-action 'none'";
@@ -77,6 +81,17 @@ const shellPath = async (): Promise<string> => {
   }
 };
 
+/** A picture for a model, base64; null: it is small enough, or of a kind that cannot be made smaller here */
+const smaller = (data: string): string | null => {
+  const picture = nativeImage.createFromBuffer(Buffer.from(data, 'base64'));
+  const {width, height} = picture.getSize();
+  const part = MAX_SEEN / Math.max(width, height);
+  if (picture.isEmpty() || (part >= 1 && data.length < MAX_SENT)) return null;
+  const made = part < 1 ? picture.resize({width: Math.max(1, Math.round(width * part)), height: Math.max(1, Math.round(height * part)), quality: 'best'}) : picture;
+  const png = made.toPNG().toString('base64');
+  return png.length < MAX_SENT ? png : made.toJPEG(85).toString('base64');
+};
+
 /** Not every home has these folders */
 const placeOf = (what: 'pictures' | 'documents' | 'downloads'): string => {
   try {
@@ -108,9 +123,9 @@ const start = async (): Promise<void> => {
   await relay.start();
   const PATH = await shellPath();
   const browser = new Browser(root);
-  const engine = new ClaudeCode({home, root, source: JSON.parse(fs.readFileSync(path.join(root, 'dist/claude.json'), 'utf8')), tell: state => tell({type: 'engine', engine: state}), fetch: (url, o) => net.fetch(url as string, o)});
+  const claude = new ClaudeCode({home, root, source: JSON.parse(fs.readFileSync(path.join(root, 'dist/claude.json'), 'utf8')), tell: state => tell({type: 'engine', engine: state}), fetch: (url, o) => net.fetch(url as string, o)});
   const chats = new Chats({
-    home, store, relay, servers, structuredPatch, engine: new ClaudeEngine({home, program: engine}), tell: news => tell(news), path: PATH,
+    home, store, relay, servers, structuredPatch, engines: {claude: new ClaudeEngine({home, program: claude}), kit: new KitEngine({home, shrink: smaller})}, tell: news => tell(news), path: PATH,
     about: id => ({window: 128000, images: true, tools: true, ...providers.model(id)}),
     search: () => {
       if (!secrets.get('openrouter')) return null;
@@ -309,7 +324,7 @@ const start = async (): Promise<void> => {
   };
 
   const actions: {[A in Action]: (body: Actions[A][0]) => Actions[A][1] | Promise<Actions[A][1]>} = {
-    state: (): State => ({ready: providers.ready(store.settings().model), settings: store.settings(), projects: chats.projects.list(), chats: chats.list(), spent: store.spent(), sandbox: chats.sandbox, backup: backups.state, engine: engine.state, platform: process.platform}),
+    state: (): State => ({ready: providers.ready(store.settings().model), settings: store.settings(), projects: chats.projects.list(), chats: chats.list(), spent: store.spent(), sandbox: chats.sandbox, backup: backups.state, engine: claude.state, platform: process.platform}),
     open: ({id}) => chats.open(id),
     send: body => {
       ready(body.model);
@@ -324,6 +339,7 @@ const start = async (): Promise<void> => {
     stop: async ({id}) => (await chats.get(id).stop(), null),
     rewind: ({id, ...body}) => chats.get(id).rewind(body),
     rename: ({id, title}) => chats.rename(id, title),
+    useEngine: ({id, engine}) => chats.get(id).use(engine),
     remove: async ({id}) => (await chats.remove(id), null),
     search: ({text}) => store.search(text),
     askedFolder: () => {
@@ -350,6 +366,7 @@ const start = async (): Promise<void> => {
       const wrong = change.hosts?.find(h => !/^(\*\.)?[a-z\d-]+(\.[a-z\d-]+)+$/i.test(h));
       if (wrong) throw new Refused(tr(`“${wrong}” ไม่ใช่ชื่อเว็บ เขียนแบบ example.com หรือ *.example.com`, `“${wrong}” is not a website. Write it like example.com or *.example.com`));
       const settings = store.saveSettings(change);
+      if (change.engine === 'claude') void claude.ready().catch(() => {}); // the window tells it
       nativeTheme.themeSource = settings.theme;
       const before = language();
       speakAsSet();
@@ -396,7 +413,7 @@ const start = async (): Promise<void> => {
       app.quit();
       return null;
     },
-    getEngine: async () => (await engine.ready(), null),
+    getEngine: async () => (await claude.ready(), null),
     getBrowser: async () => (await browser.ready(), null),
     drawers,
     savePicture: async ({name, title}) => {
@@ -467,7 +484,7 @@ const start = async (): Promise<void> => {
   asked = folderOf(process.argv);
   open();
 
-  void engine.ready().catch(() => {}); // the window tells it
+  if (store.settings().engine === 'claude') void claude.ready().catch(() => {}); // the window tells it
   backups.start();
   const sweeping = setTimeout(() => sweepFiles(home, store.files()), 10000);
 

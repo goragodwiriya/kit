@@ -2,8 +2,8 @@
  * A copy of all chats and settings in another folder, once a day, best on another disk. Keys and
  * sign-ins are left out: such a folder can often be read by anybody.
  *
- *   kit-2026-12-30.db   one for each day
- *   files/, sessions/   what the chats show, and what the AI remembers of them; only grows
+ *   kit-2026-12-30.db         one for each day
+ *   files/, sessions/, kit/   what the chats show, and what each engine remembers of them; only grows
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,6 +18,8 @@ const HOUR = 3600_000;
 const OF_A_DAY = /^kit-(\d{4}-\d\d-\d\d)\.db$/;
 /** Tells the next start of Kit which copy to go back to */
 const ORDER = 'restore.json';
+/** Folders of Kit, and what they are called in the copy */
+const MORE = [['files', 'files'], ['claude/projects', 'sessions'], ['kit', 'kit']];
 /** The person can go back again after that */
 export const BEFORE = 'kit-before-restore.db';
 
@@ -90,8 +92,7 @@ export class Backups {
       const file = path.join(folder, `kit-${today()}.db`);
       this.store.copyTo(file + '.new');
       fs.renameSync(file + '.new', file);
-      await bring(path.join(this.home, 'files'), path.join(folder, 'files'));
-      await bring(path.join(this.home, 'claude/projects'), path.join(folder, 'sessions'));
+      for (const [own, name] of MORE) await bring(path.join(this.home, own), path.join(folder, name));
       for (const day of this.days(folder).slice(0, -KEEP)) fs.rmSync(path.join(folder, `kit-${day}.db`), {force: true});
       this.store.set('backup-error', '');
     } catch (e) {
@@ -145,7 +146,6 @@ export class Backups {
     fs.renameSync(now, path.join(home, BEFORE));
     for (const rest of ['-wal', '-shm']) fs.rmSync(now + rest, {force: true});
     fs.renameSync(made, now);
-    await bring(path.join(path.dirname(file), 'files'), path.join(home, 'files'));
-    await bring(path.join(path.dirname(file), 'sessions'), path.join(home, 'claude/projects'));
+    for (const [own, name] of MORE) await bring(path.join(path.dirname(file), name), path.join(home, own));
   }
 }

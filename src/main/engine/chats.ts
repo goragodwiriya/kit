@@ -8,10 +8,10 @@ import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import type {structuredPatch as StructuredPatch} from 'diff';
-import type {Ask as Waiting, Attachment, ChatRow, Live, Message, Mode, News, OpenChat, Part, Reply, SendBody, ServerState} from '../../shared/types.ts';
+import type {Ask as Waiting, Attachment, ChatRow, EngineName, Live, Message, Mode, News, OpenChat, Part, Reply, SendBody, ServerState} from '../../shared/types.ts';
 import type {Relay} from '../relay.ts';
 import {drawers, type Wanted} from '../drawing.ts';
-import {titleOf, type Memory, type Store} from '../store.ts';
+import {titleOf, type Memory, type Past, type Store} from '../store.ts';
 import {Circles, SAME_AGAIN} from './circles.ts';
 import type {Approval, Content, Engine, Event, Job, Request, Result, Said, Step, Turn, Verdict} from './engine.ts';
 import {CREATE_PICTURE, READ_DOCUMENT, STOCK_PICTURES, WEB_SEARCH, ownTools, readsAsDocument} from './ownTools.ts';
@@ -80,7 +80,7 @@ export interface ChatsOptions {
   home: string;
   store: Store;
   relay: Relay;
-  engine: Engine;
+  engines: Record<EngineName, Engine>;
   structuredPatch: typeof StructuredPatch;
   tell: (news: News) => void;
   /** Tokens a model can take in, whether it sees pictures, and whether it can use tools */
@@ -172,7 +172,9 @@ export class Chats {
   }
 
   async remove(id: string): Promise<void> {
-    await this.get(id).stop();
+    const chat = this.get(id);
+    await chat.stop();
+    chat.forgetAll();
     this.chats.delete(id);
     this.o.store.removeChat(id);
   }
@@ -198,7 +200,8 @@ export class Chats {
 
   /** Starts the MCP servers to see which of them work and what they can do */
   async checkServers(): Promise<ServerState[]> {
-    const {engine, relay, servers, home} = this.o;
+    const {engines, store, relay, servers, home} = this.o;
+    const engine = engines[store.settings().engine];
     await engine.ready();
     const password = relay.open('');
     try {
@@ -245,6 +248,7 @@ export class Chats {
       relay: {url: o.relay.url, password},
       session: memory.session,
       at: memory.at,
+      leaf: memory.leaf,
       prompt: project
         ? PROJECT_PROMPT + DOCUMENTS_PROMPT + BROWSER_PROMPT + (url ? `\nThe website of the project: ${url}` : '') + (sandbox ? SANDBOX_PROMPT : '') + append
         : TALK_PROMPT + PICTURE_PROMPT + (mode === 'read' ? READ_PROMPT + DOCUMENTS_PROMPT + (projects ? `\nThe projects of the user:\n${projects}` : '') : '') + `\nToday is ${new Date().toDateString()}.` + append,
@@ -317,6 +321,8 @@ class Chat {
   private readonly unread = new Map<string, Part>();
   private circles = new Circles();
   private doing = '';
+  /** Parts since the latest message that the chat can go on from */
+  private readonly fresh = new Set<Part>();
   /** Numbers of the parts the window does not have yet */
   private news = new Set<number>();
   /** When each tool call began */
@@ -339,7 +345,15 @@ class Chat {
   }
 
   get shown(): ChatRow {
-    return {...this.row, state: this.state};
+    return {...this.row, engine: this.memory.engine, state: this.state};
+  }
+
+  private get engine(): Engine {
+    return this.engineOf(this.memory);
+  }
+
+  private engineOf({engine}: Past): Engine {
+    return this.owner.o.engines[engine || 'claude'];
   }
 
   get live(): Live | null {
@@ -455,15 +469,22 @@ class Chat {
     this.row.model = body.model;
     this.row.updated = new Date().toISOString();
     const last = store.messages(id).at(-1);
-    if (last?.role === 'user') store.takeBack(id, last.turn); // it never got an answer
-    const earlier = this.memory.session ? '' : this.earlier();
-    store.saveMessage(id, {role: 'user', turn: body.turn, text: body.text, files: body.files.length ? body.files : undefined, after: this.memory.leaf});
+    const {memory} = this;
+    if (last?.role === 'user') { // it never got an answer
+      store.takeBack(id, last.turn);
+      if (memory.first === last.turn) memory.first = body.turn;
+    }
+    memory.engine ||= memory.session ? 'claude' : store.settings().engine;
+    if (!memory.session) memory.first = body.turn;
+    const earlier = memory.session ? '' : this.earlier();
+    store.saveMessage(id, {role: 'user', turn: body.turn, text: body.text, files: body.files.length ? body.files : undefined, after: memory.leaf});
     // What is in the store while it runs is what is left when the program ends in the middle
     const answer: Message = {role: 'assistant', turn: body.turn, parts: [], model: body.model, cut: true};
     this.answer = answer;
     this.stopped = false;
     this.abort = new AbortController();
     this.news.clear();
+    this.fresh.clear();
     this.begun.clear();
     this.running = this.run(body, answer, earlier).catch((e: Error) => {
       answer.error ||= e.message || String(e);
@@ -494,7 +515,7 @@ class Chat {
     if (store.chat(id)) this.tellState();
   }
 
-  /** What was said in a chat that the engine has no session of: it came from the website that Kit follows */
+  /** What was said in a chat that the engine has no session of: another one did the work, or it came from the website that Kit follows */
   private earlier(): string {
     const text = this.owner.o.store.messages(this.row.id).map(m => `${m.role === 'user' ? 'User' : 'You'}: ${m.text ?? (m.parts || []).filter(p => p.type === 'text').map(p => p.text).join('\n\n')}`).join('\n\n');
     return text ? `This chat goes on from an earlier one. What was said there:\n<earlier_conversation>\n${text.length > MAX_EARLIER ? '…' + text.slice(-MAX_EARLIER) : text}\n</earlier_conversation>\n\nThe user now writes:\n` : '';
@@ -526,8 +547,8 @@ class Chat {
   }
 
   private async run(body: Pick<SendBody, 'turn' | 'text' | 'files'>, answer: Message, earlier: string): Promise<void> {
-    const {owner} = this;
-    const {relay, engine} = owner.o;
+    const {owner, engine} = this;
+    const {relay} = owner.o;
     const inbox = new Inbox();
     const finish = (): void => {
       this.inbox = null;
@@ -607,7 +628,9 @@ class Chat {
     return command ? {input: {...input, command}} : null;
   }
 
-  private push(part: Part): number {
+  /** fresh: of an answer that may still break off */
+  private push(part: Part, fresh = false): number {
+    if (fresh) this.fresh.add(part);
     if (this.parts.length >= MAX_PARTS) {
       this.parts.shift();
       this.parts.forEach((_, i) => this.news.add(i));
@@ -636,9 +659,20 @@ class Chat {
       }
       case 'begins':
         this.doing = event.what === 'tool' ? describe(event.tool!, {}, this.folder).tool : event.what === 'thinking' ? 'thinking' : '';
-        text.part = event.what === 'text' ? this.push({type: 'text', text: ''}) : -1;
+        text.part = event.what === 'text' ? this.push({type: 'text', text: ''}, true) : -1;
         this.changed();
         break;
+      case 'again': {
+        const first = parts.findIndex(p => this.fresh.has(p));
+        if (first < 0) return;
+        const left = parts.filter(p => !this.fresh.has(p));
+        parts.splice(0, parts.length, ...left);
+        for (let i = first; i < parts.length; i++) this.news.add(i);
+        this.fresh.clear();
+        text.part = -1;
+        this.changed();
+        break;
+      }
       case 'more':
         if (parts[text.part]?.type !== 'text') return;
         parts[text.part].text += event.text;
@@ -649,7 +683,7 @@ class Chat {
           parts[text.part].text = this.pictured(event.text);
           this.changed(text.part);
         } else if (event.text.trim()) {
-          this.push({type: 'text', text: this.pictured(event.text)});
+          this.push({type: 'text', text: this.pictured(event.text)}, true);
         }
         text.part = -1;
         break;
@@ -658,7 +692,7 @@ class Chat {
         this.doing = '';
         if (event.aside) return;
         this.begun.set(id, Date.now());
-        this.push({...describe(tool, input, this.folder), id, state: 'run'});
+        this.push({...describe(tool, input, this.folder), id, state: 'run'}, true);
         break;
       }
       case 'inner': {
@@ -679,6 +713,7 @@ class Chat {
       }
       case 'leaf':
         memory.leaf = event.id;
+        this.fresh.clear();
         if (event.tokens !== undefined) this.isFull(answer, event.tokens);
         break;
       case 'mode':
@@ -709,7 +744,7 @@ class Chat {
   }
 
   private isFull(answer: Message, tokens: number): void {
-    answer.full = Math.min(100, Math.round(tokens / this.owner.o.engine.fullAt(this.owner.o.about(this.row.model).window) * 100));
+    answer.full = Math.min(100, Math.round(tokens / this.engine.fullAt(this.owner.o.about(this.row.model).window) * 100));
   }
 
   /** The text with the pictures of this computer that it shows */
@@ -816,13 +851,63 @@ class Chat {
   private forgetFrom(turn: string): void {
     const {store} = this.owner.o;
     const {id} = this.row;
-    const after = store.messages(id).find(m => m.turn === turn)?.after || '';
-    this.memory.at = after;
-    this.memory.leaf = after;
-    if (!after) this.memory.session = '';
+    this.goBackTo(turn);
     store.takeBack(id, turn);
     store.saveMemory(id, this.memory);
     if (!store.messages(id).length) void this.owner.remove(id);
+  }
+
+  private get questions(): Message[] {
+    return this.owner.o.store.messages(this.row.id).filter(m => m.role === 'user');
+  }
+
+  /** What engines did in this chat, the oldest first */
+  private get worked(): Past[] {
+    const {memory} = this;
+    const {engine, session, leaf, past} = memory;
+    if (!session) return past;
+    memory.first ||= this.questions.findLast(m => !m.after)?.turn || ''; // before there were two engines nobody wrote it down
+    return [...past, {engine: engine || 'claude', session, first: memory.first, leaf}];
+  }
+
+  /** The memory as it was before a question */
+  private goBackTo(turn: string): void {
+    const {memory, questions} = this;
+    const nth = (wanted: string): number => questions.findIndex(m => m.turn === wanted);
+    const at = nth(turn);
+    const {worked} = this;
+    const past = worked.filter(p => nth(p.first) < at);
+    if (past.length && memory.first !== turn && !worked.some(p => p.first === turn)) { // in the middle of what one did
+      const last = past.at(-1)!;
+      last.leaf = questions[at].after || '';
+      if (!last.leaf) past.pop();
+    }
+    for (const p of worked) if (!past.includes(p)) this.engineOf(p).forget?.(p.session);
+    Object.assign(memory, {past, session: '', first: '', leaf: '', at: ''});
+    this.goOn();
+  }
+
+  /** The engine that did the latest work here goes on with what it knows; another one reads what was said */
+  private goOn(): void {
+    const {memory} = this;
+    const last = memory.past.at(-1);
+    if (!memory.session && last?.engine === (memory.engine || 'claude')) Object.assign(memory, last, {at: last.leaf, past: memory.past.slice(0, -1)});
+  }
+
+  forgetAll(): void {
+    for (const p of this.worked) this.engineOf(p).forget?.(p.session);
+  }
+
+  /** From the next question on another engine does the work */
+  use(engine: EngineName): ChatRow {
+    if (this.running) throw new Refused(tr('แชตนี้ยังทำงานอยู่', 'This chat is still working'));
+    if (!Object.hasOwn(this.owner.o.engines, engine)) throw new Refused('Not allowed');
+    if (engine !== (this.memory.engine || 'claude')) {
+      Object.assign(this.memory, {past: this.worked, engine, session: '', first: '', leaf: '', at: ''});
+      this.goOn();
+      this.save();
+    }
+    return this.shown;
   }
 
   /** Ask the last question again. In a project it goes on from what was done, elsewhere the last answer never was */
@@ -831,14 +916,11 @@ class Chat {
     const {store} = this.owner.o;
     const question = store.messages(this.row.id).findLast(m => m.role === 'user');
     if (!question) throw new Refused(tr('ไม่มีคำถามให้ลองใหม่', 'There is no question to try again'));
-    if (!this.row.project) {
-      const after = question.after || '';
-      this.memory.at = after;
-      this.memory.leaf = after;
-      if (!after) this.memory.session = '';
-    }
+    const turn = randomUUID();
+    if (!this.row.project) this.goBackTo(question.turn);
+    else if (this.memory.first === question.turn) this.memory.first = turn;
     store.takeBack(this.row.id, question.turn);
-    return this.start({turn: randomUUID(), text: question.text || '', files: question.files || [], model, mode});
+    return this.start({turn, text: question.text || '', files: question.files || [], model, mode});
   }
 
   /**
@@ -848,15 +930,24 @@ class Chat {
   async rewind({turn, dry}: {turn: string; dry: boolean}): Promise<{files: string[]; skipped: number}> {
     if (this.running) throw new Refused(tr('แชตนี้ยังทำงานอยู่', 'This chat is still working'));
     if (!this.owner.o.store.messages(this.row.id).some(m => m.turn === turn)) throw new Refused(tr('ไม่พบข้อความนี้แล้ว', 'This message is gone'));
-    let back: Awaited<ReturnType<Engine['rewind']>> = {ok: true, error: '', files: [], skipped: 0};
-    if (this.row.project && this.memory.session) {
-      const {engine} = this.owner.o;
-      await engine.ready();
-      back = await engine.rewind(await this.owner.job(this, 'none', 'none'), turn, dry);
+    const files = new Set<string>();
+    let skipped = 0;
+    if (this.row.project) {
+      const turns = this.questions.map(m => m.turn);
+      const at = turns.indexOf(turn);
+      for (const p of this.worked.toReversed()) { // the latest changes go back first
+        const from = turns.indexOf(p.first);
+        const engine = this.engineOf(p);
+        await engine.ready();
+        const back = await engine.rewind({...await this.owner.job(this, 'none', 'none'), session: p.session}, from > at ? p.first : turn, dry);
+        if (!back.ok) throw new Refused(back.error || tr('คืนไฟล์ไม่สำเร็จ', 'The files could not go back'));
+        back.files.forEach(f => files.add(f));
+        skipped += back.skipped;
+        if (from <= at) break;
+      }
     }
-    if (!back.ok) throw new Refused(back.error || tr('คืนไฟล์ไม่สำเร็จ', 'The files could not go back'));
     if (!dry) this.forgetFrom(turn);
-    return {files: back.files.map(f => path.relative(this.folder, f)), skipped: back.skipped};
+    return {files: [...files].map(f => path.relative(this.folder, f)), skipped};
   }
 }
 

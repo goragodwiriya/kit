@@ -26,7 +26,7 @@ const IDEAS = [tr('อธิบายว่าโค้ดนี้ทำอะ�
 const WORK_IDEAS = [tr('อธิบายโครงสร้างของโปรเจ็คนี้', 'Explain how this project is built'), tr('ตรวจการแก้ไขที่ยังไม่ได้ commit', 'Check the changes that are not committed yet'), tr('หาและแก้บั๊กนี้:', 'Find and fix this bug:'), tr('เพิ่มความสามารถนี้:', 'Add this feature:')];
 const drawEngine = (): void => {
   const {ready, part, error} = state.engine;
-  $('engine').hidden = ready;
+  $('engine').hidden = ready || (state.settings.engine === 'kit' && !part && !error); // a chat may still need it
   $('engine').innerHTML = error ? `<span>${esc(error)}</span><button type="button" class="btn">${tr('ลองใหม่', 'Try again')}</button>`
     : `<span>${tr(`กำลังดาวน์โหลดส่วนที่ใช้ทำงาน (Claude Code ของ Anthropic) ครั้งแรกครั้งเดียว ${Math.round(part * 100)}%`, `Downloading the part that does the work (Claude Code by Anthropic), only this once: ${Math.round(part * 100)}%`)}</span><progress value="${part}"></progress>`;
 };
@@ -125,7 +125,20 @@ const drawList = (): void => {
   $('list').innerHTML = html;
   const row = state.chats.find(c => c.id === now.id);
   $('title').textContent = (now.project ? nameOf(now.project) + ' · ' : '') + (row ? row.title : tr('แชตใหม่', 'New chat'));
+  // Only who tries Kit's own engine has to know which one it is
+  $('engine_of').hidden = !row?.engine || (row.engine !== 'kit' && state.settings.engine !== 'kit');
+  $('engine_of').textContent = row?.engine === 'kit' ? tr('เครื่องยนต์ของ Kit · ทดลอง', 'Kit’s engine · trial') : 'Claude Code';
+  $('engine_of').title = tr('เครื่องยนต์ที่ทำงานในแชตนี้ กดเพื่อเปลี่ยน', 'The engine that does the work in this chat. Click to change it');
   drawFoot();
+};
+/** From the next question on */
+const changeEngine = async (): Promise<void> => {
+  const chat = state.chats.find(c => c.id === now.id);
+  if (!chat) return;
+  const kit = chat.engine !== 'kit';
+  const name = kit ? tr('เครื่องยนต์ของ Kit (ทดลอง)', 'Kit’s own engine (trial)') : 'Claude Code';
+  if (!await confirm(tr('เปลี่ยนเครื่องยนต์', 'Change the engine'), tr(`ตั้งแต่ข้อความหน้า ${name} จะทำงานในแชตนี้ต่อ มันได้อ่านข้อความที่คุยกันมา แต่ไม่เห็นไฟล์และผลคำสั่งที่เปิดไว้ จึงอาจต้องเปิดดูใหม่`, `From your next message on, ${name} goes on with this chat. It reads what was said, but not the files and outputs that were opened, so it may have to look again`), tr('เปลี่ยน', 'Change'))) return;
+  listed(await call('useEngine', {id: chat.id, engine: kit ? 'kit' : 'claude'}));
 };
 const drawFoot = (): void => {
   const all = Object.values(state.spent);
@@ -581,7 +594,8 @@ const saveSettings = async (change: Partial<Settings>): Promise<void> => {
   }
   state.settings = await call('settings', change);
   drawBox();
-  drawFoot();
+  drawEngine();
+  drawList();
 };
 const loadModels = async (refresh = false): Promise<void> => {
   models = await call('models', {refresh});
@@ -809,6 +823,7 @@ const listen = (): void => {
   $('settings').onclick = () => settings();
   $('month').onclick = () => settings('costs');
   $('late').onclick = () => settings('backup');
+  $('engine_of').onclick = () => run(changeEngine());
   $('engine').onclick = e => (e.target as Element).closest('button') && run(call('getEngine', null));
   $('save_chat').onclick = () => run(saveFile(state.chats.find(c => c.id === now.id)?.title || tr('แชต', 'Chat'), now.messages));
   $('open_code').onclick = () => run(call('openPath', {path: now.project, how: 'code'}));

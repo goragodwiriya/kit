@@ -1,7 +1,7 @@
 /** Everything that is kept: chats, their messages, what they cost, projects and settings (kit.db) */
 import fs from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
-import type {ChatRow, Costs, Message, Mode, Settings, Spent} from '../shared/types.ts';
+import type {ChatRow, Costs, EngineName, Message, Mode, Settings, Spent} from '../shared/types.ts';
 import {tr} from '../shared/words.ts';
 
 export interface StoredProject {
@@ -13,18 +13,28 @@ export interface StoredProject {
 }
 
 /** What the next question of a chat needs, beside its row */
-export interface Memory {
-  /** What the engine calls the chat */
-  session: string;
+export interface Memory extends Past {
   /** Where it goes on after messages were taken back */
   at: string;
+  rules: {toolName: string; ruleContent?: string}[];
+  /** What engines did before another one went on, the oldest first */
+  past: Past[];
+}
+
+/** What one engine knows of a chat */
+export interface Past {
+  /** '' until the first question */
+  engine: EngineName | '';
+  /** What the engine calls the chat */
+  session: string;
+  /** Turn of the first question that it got; '' where nobody wrote it down */
+  first: string;
   /** Its latest message */
   leaf: string;
-  rules: {toolName: string; ruleContent?: string}[];
 }
 
 const MAX_TITLE = 120;
-const NO_MEMORY: Memory = {session: '', at: '', leaf: '', rules: []};
+const noMemory = (): Memory => ({engine: '', session: '', first: '', at: '', leaf: '', rules: [], past: []});
 
 export const DEFAULTS: Settings = {
   models: ['deepseek/deepseek-v4.1-flash-1214', 'subquadratic/subq-savant-1.5', 'anthropic/claude-sonnet-5.6'],
@@ -37,6 +47,7 @@ export const DEFAULTS: Settings = {
   webSearch: true,
   pictures: true,
   drawer: '',
+  engine: 'claude',
   reviewer: '',
   hosts: [],
   limit: 0,
@@ -45,6 +56,8 @@ export const DEFAULTS: Settings = {
   mcpTrust: []
 };
 
+/** Before there were two engines, Claude Code did all the work */
+const ROW = "id, project, title, model, mode, updated, COALESCE(json_extract(memory, '$.engine'), iif(json_extract(memory, '$.session') > '', 'claude', '')) AS engine";
 /** Rows of the settings with something in them that nobody else may have */
 const SECRET = "name = 'key' OR name LIKE 'secret:%'";
 
@@ -133,11 +146,11 @@ export class Store {
 
   // ---- Chats ----------------------------------------------------------------
   chats(): ChatRow[] {
-    return this.db.prepare('SELECT id, project, title, model, mode, updated FROM chats ORDER BY updated DESC').all() as unknown as ChatRow[];
+    return this.db.prepare(`SELECT ${ROW} FROM chats ORDER BY updated DESC`).all() as unknown as ChatRow[];
   }
 
   chat(id: string): ChatRow | null {
-    return (this.db.prepare('SELECT id, project, title, model, mode, updated FROM chats WHERE id = ?').get(id) as unknown as ChatRow) || null;
+    return (this.db.prepare(`SELECT ${ROW} FROM chats WHERE id = ?`).get(id) as unknown as ChatRow) || null;
   }
 
   saveChat(chat: ChatRow): void {
@@ -153,7 +166,7 @@ export class Store {
 
   memory(id: string): Memory {
     const row = this.db.prepare('SELECT memory FROM chats WHERE id = ?').get(id) as {memory: string} | undefined;
-    return {...NO_MEMORY, ...(row ? JSON.parse(row.memory) : {})};
+    return {...noMemory(), ...(row ? JSON.parse(row.memory) : {})};
   }
 
   saveMemory(id: string, memory: Memory): void {

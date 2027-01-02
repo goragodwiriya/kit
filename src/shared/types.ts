@@ -86,6 +86,9 @@ export interface Message {
   full?: number;
 }
 
+/** What does the work: Claude Code by Anthropic, or Kit's own engine */
+export type EngineName = 'claude' | 'kit';
+
 export interface ChatRow {
   id: string;
   /** Folder of its project, or '' */
@@ -93,6 +96,8 @@ export interface ChatRow {
   title: string;
   model: string;
   mode: Mode;
+  /** '' before the first question */
+  engine?: EngineName | '';
   updated: string;
   /** Works right now, or waits for an answer of the person */
   state?: 'run' | 'ask';
@@ -254,6 +259,8 @@ export interface Settings {
   /** The AI may make pictures, through OpenRouter; drawer: the model that makes them, '' for the usual one */
   pictures: boolean;
   drawer: string;
+  /** What does the work in new chats */
+  engine: EngineName;
   /** Model that looks at finished work when the person asks for it, '' for that of the chat */
   reviewer: string;
   /** More websites that commands in the sandbox may reach */
@@ -375,6 +382,8 @@ export interface Actions {
   stop: [{id: string}, null];
   rewind: [{id: string; turn: string; dry: boolean}, {files: string[]; skipped: number}];
   rename: [{id: string; title: string}, ChatRow];
+  /** Another engine goes on with a chat: it reads what was said, but not what the steps gave */
+  useEngine: [{id: string; engine: EngineName}, ChatRow];
   remove: [{id: string}, null];
   search: [{text: string}, string[]];
   /** folder: this one, without asking the person for it */

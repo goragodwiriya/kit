@@ -41,10 +41,11 @@ test('a copy of everything but the keys, every day, and the way back', async t =
   t.after(() => away(dir));
   const home = path.join(dir, 'home');
   const disk = path.join(dir, 'disk');
-  for (const folder of ['files', 'claude/projects/-p']) fs.mkdirSync(path.join(home, folder), {recursive: true});
+  for (const folder of ['files', 'claude/projects/-p', 'kit/kit-1']) fs.mkdirSync(path.join(home, folder), {recursive: true});
   fs.mkdirSync(disk);
   fs.writeFileSync(path.join(home, 'files/a.png'), 'picture');
   fs.writeFileSync(path.join(home, 'claude/projects/-p/s.jsonl'), 'one');
+  fs.writeFileSync(path.join(home, 'kit/kit-1/chat.jsonl'), 'own');
   let store = new Store(path.join(home, 'kit.db'));
   const chat = {project: '', model: 'm', mode: 'chat' as const, updated: '2026-12-30'};
   store.saveChat({id: '1', title: 'เก่า', ...chat});
@@ -63,7 +64,8 @@ test('a copy of everything but the keys, every day, and the way back', async t =
   assert.ok(copy.includes('เก่า'));
   assert.ok(!copy.includes('sk-or-secret') && !copy.includes('mcp-secret'));
   assert.equal(fs.readFileSync(path.join(to, 'files/a.png'), 'utf8'), 'picture');
-  assert.deepEqual(fs.readdirSync(to).sort(), ['files', `kit-${today}.db`, 'sessions']);
+  assert.deepEqual(fs.readdirSync(to).sort(), ['files', 'kit', `kit-${today}.db`, 'sessions']);
+  assert.equal(fs.readFileSync(path.join(to, 'kit/kit-1/chat.jsonl'), 'utf8'), 'own');
 
   // Only the latest days stay, what has changed is copied again
   for (let day = 10; day < 30; day++) fs.copyFileSync(file, path.join(to, `kit-2020-01-${day}.db`));

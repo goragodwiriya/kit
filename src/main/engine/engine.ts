@@ -54,6 +54,8 @@ export interface Job {
   /** What the engine called this chat before, '' for a new one; at: go on from this message, '' for the latest */
   session: string;
   at: string;
+  /** The latest message that Kit heard of, '' for none: what came after it was never answered */
+  leaf: string;
   /** What the model is told. In a project this comes after the engine's own words about working on code */
   prompt: string;
   /** Approved for this chat before */
@@ -117,6 +119,8 @@ export type Event =
   | {type: 'heard'; id: string; read: boolean}
   /** The model begins with something; '' is nothing to show */
   | {type: 'begins'; what: 'text' | 'thinking' | 'tool' | ''; tool?: string}
+  /** All since the latest leaf is void: the answer broke off, and the model is asked once more */
+  | {type: 'again'}
   /** More of the text that has begun */
   | {type: 'more'; text: string}
   /** A whole text, also of one that came in pieces */
@@ -175,4 +179,6 @@ export interface Engine {
   rewind: (job: Job, question: string, dry: boolean) => Promise<{ok: boolean; error: string; files: string[]; skipped: number}>;
   /** Starts the MCP servers to see what they can do; asks no model */
   check: (job: Pick<Job, 'folder' | 'servers' | 'relay' | 'env'>) => Promise<ServerState[]>;
+  /** The chat was deleted: nothing of it has to stay */
+  forget?: (session: string) => void;
 }

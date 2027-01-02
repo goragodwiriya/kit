@@ -7,7 +7,7 @@ import {claudeServers, words} from '../src/main/engine/servers.ts';
 import {KEPT} from '../src/shared/types.ts';
 import {chats, model, once, project, relay, secret, servers, set, store, talk} from './chats.ts';
 import {fakeLogin} from './mcplogin.ts';
-import {lastText, planFile, type Say} from './model.ts';
+import {KIT, lastText, planWith, type Say} from './model.ts';
 import {docx} from './office.ts';
 
 test('a chat remembers, costs money, and its last question can be asked again or taken back', async () => {
@@ -143,9 +143,9 @@ test('an MCP server that wants the person to sign in: the browser, tokens that a
     assert.equal(cloud.seen.filter(s => s === 'POST /token').length, 1);
     assert.doesNotMatch(JSON.stringify(await servers.configs({url: relay.url, password: 'p'})), /access-|refresh-/);
 
-    // A command of the AI has the password for the model, and that one does not open MCP servers: nobody would be asked
+    // A command of the AI must not open MCP servers: nobody would be asked. Claude Code gives it the password for the model, which does not open them
     const {parts} = await talk({project: project('sneaks'), mode: 'acceptEdits', say: once('Bash', {command: 'curl --noproxy "" -s -w "%{http_code}" -X POST -H "authorization: Bearer $ANTHROPIC_AUTH_TOKEN" -d "{}" $ANTHROPIC_BASE_URL/mcp/cloud'})});
-    assert.match(parts[0].out!, /Not allowed.*401/);
+    assert.match(parts[0].out!, KIT ? /^000\s/ : /Not allowed.*401/);
 
     // Tokens go to no other address
     const shown = servers.list().find(s => s.name === 'cloud')!;
@@ -231,7 +231,7 @@ test('a project: asking before edits, saying no with a reason, and commands', as
     assert.deepEqual([key.asks.length, odd.asks.length], [0, 0]);
     assert.equal(fs.existsSync(path.join(folder, 'made.txt')), false); // while edits are asked about, commands change nothing there
   }
-  assert.doesNotMatch(JSON.stringify(key), /sk-secret/);
+  assert.doesNotMatch(JSON.stringify(key), KIT ? /sk-secret|ANTHROPIC_/ : /sk-secret/);
 });
 
 test('a project: it asks back, and a plan is approved before anything changes', async () => {
@@ -244,8 +244,7 @@ test('a project: it asks back, and a plan is approved before anything changes', 
 
   const file = path.join(folder, 'planned.txt');
   const steps: Say[] = [
-    request => [{tool: 'Write', input: {file_path: planFile(request), content: '# Write the file'}}],
-    () => [{tool: 'ExitPlanMode', input: {}}],
+    ...planWith('# Write the file'),
     () => [{tool: 'Write', input: {file_path: file, content: 'x'}}],
     () => [{text: 'done'}]
   ];

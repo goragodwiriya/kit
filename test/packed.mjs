@@ -94,6 +94,19 @@ try {
   assert.ok(await page.locator('.pictures.is-many img').count() > 0, stock.text);
   await shot('4');
 
+  // Kit's own engine goes on with this chat: it starts a process of its own, with the sandbox and the search that came along
+  await page.evaluate(async () => window.kit.call('useEngine', {id: (await window.kit.call('state', null)).chats[0].id, engine: 'kit'}));
+  await work('แก้อีกที', {tool: 'Read', input: {file_path: file}}, {tool: 'Edit', input: {file_path: file, old_string: '<h1>ร้านกาแฟ', new_string: '<h1>ร้านหนังสือ'}});
+  assert.match(fs.readFileSync(file, 'utf8'), /ร้านหนังสือ/);
+  const again = await work('รันอีกที', {tool: shell, input: {command: shell === 'PowerShell' ? 'Set-Content own.txt own; (Get-Process -Id $PID).Id' : 'git status --short; echo own > own.txt', description: 'x'}});
+  assert.ok(fs.existsSync(path.join(folder, 'own.txt')), again.text);
+  assert.equal(again.asks > 0, !sandbox);
+  await work('ค้นหา', {tool: 'Grep', input: {pattern: 'ร้านหนังสือ'}});
+  assert.match(JSON.stringify(model.requests.at(-1).messages.at(-1)), /index\.html/);
+  const seen = await work('ดูหน้าเว็บอีกที', {tool: shell, input: {command: `kit-look "${new URL('file:///' + file.replace(/\\/g, '/').replace(/^\//, '')).href}"`, description: 'x', timeout: 200000}});
+  assert.match(seen.text, /ร้านหนังสือ/);
+  await shot('5-own-engine');
+
   // The terminal of the project
   await page.keyboard.press('Control+`');
   await page.waitForSelector('#terminal .xterm-screen');
@@ -102,7 +115,7 @@ try {
   await page.keyboard.type('echo typed > typed.txt\n');
   for (let i = 0; i < 100 && !fs.existsSync(path.join(folder, 'typed.txt')); i++) await new Promise(resolve => setTimeout(resolve, 100));
   assert.ok(fs.existsSync(path.join(folder, 'typed.txt')), 'the terminal does nothing');
-  await shot('5');
+  await shot('6');
   say('the terminal works');
   assert.deepEqual(wrong, []);
   failed = false;
