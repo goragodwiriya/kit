@@ -3,9 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
+import type {Mode} from '../../../shared/types.ts';
 import type {Rule} from '../engine.ts';
 import {within} from '../projects.ts';
-import {fileFits, ruleOf} from './rules.ts';
+import {commandsIn, fileFits, ruleFits, ruleOf} from './rules.ts';
+import {BASH, kill} from './shells.ts';
+
+const WINDOWS = process.platform === 'win32';
 
 const read = (file: string): string => {
   try {
@@ -38,6 +42,8 @@ export const withHead = (text: string): {head: Record<string, string>; body: str
   }
   return {head, body: text.slice(all.length).trim()};
 };
+/** Names of tools with commas or blanks between them: Read, Bash(git add *) */
+const toolsIn = (text = ''): string[] => text.replace(/^\s*\[|\]\s*$/g, '').match(/[^\s,("']+(?:\((?:[^()]|\([^()]*\))*\))?/g) || [];
 const listOf = (text = ''): string[] => text.replace(/^\[|\]$/g, '').split(',').map(w => w.trim().replace(/^(["'])(.*)\1$/, '$2')).filter(Boolean);
 
 // ---- Skills and agents ----------------------------------------------------------
@@ -48,6 +54,10 @@ export interface Skill {
   file: string;
   /** Only the person may call it */
   byHand: boolean;
+  /** A helper does what it says */
+  forks: boolean;
+  /** It has hooks of its own, which are not run here */
+  hooks: boolean;
 }
 /** .claude/skills/<name>/SKILL.md, and the older .claude/commands/<name>.md */
 export const skillsOf = (folders: string[]): Skill[] => {
@@ -56,7 +66,7 @@ export const skillsOf = (folders: string[]): Skill[] => {
     const text = read(file);
     if (!text || found.has(name)) return;
     const {head, body} = withHead(text);
-    found.set(name, {name, file, about: (head.description || body.split('\n').find(l => l.trim()) || '').slice(0, 600), byHand: head['disable-model-invocation'] === 'true'});
+    found.set(name, {name, file, about: (head.description || body.split('\n').find(l => l.trim()) || '').slice(0, 600), byHand: head['disable-model-invocation'] === 'true', forks: head.context === 'fork', hooks: 'hooks' in head});
   };
   for (const folder of folders) {
     for (const name of filesIn(path.join(folder, 'skills'))) take(name, path.join(folder, 'skills', name, 'SKILL.md'));
@@ -67,13 +77,51 @@ export const skillsOf = (folders: string[]): Skill[] => {
   }
   return [...found.values()];
 };
-/** What a skill says, with what was written after its name */
-export const skillText = ({file}: Skill, words: string): string => {
-  const {body} = withHead(read(file));
+/** A skill that is called: what it says, with what was written after its name, and what holds while it is used */
+export interface Opened {
+  /** command: what it prints stands there, not the command itself */
+  pieces: {text: string; command: boolean}[];
+  /** What may be done without asking until the person says something new */
+  lends: Rule[];
+  /** Tools that may not be used until then */
+  bars: Rule[];
+  /** The helper that does it and sees nothing of the chat, null when the chat itself does */
+  helper: string | null;
+  /** For that helper, '' for the one of the chat */
+  model: string;
+}
+/** A command stands at the start of a line or after a blank, or has a block of its own */
+const COMMANDS = /^```!\s*\n([\s\S]*?)\n?^```[ \t]*$|(?<=^|\s)!`([^`\n]+)`/gm;
+
+export const openSkill = ({file}: Skill, words: string, {folder, session}: {folder: string; session: string}): Opened => {
+  const {head, body} = withHead(read(file));
+  const places: Record<string, string> = {CLAUDE_SKILL_DIR: path.dirname(file), CLAUDE_PROJECT_DIR: folder, CLAUDE_SESSION_ID: session};
+  const placed = (text: string): string => text.replace(/\$\{(\w+)\}/g, (all, name: string) => places[name] ?? all);
   const list = words.match(/"[^"]*"|'[^']*'|\S+/g)?.map(w => w.replace(/^(["'])(.*)\1$/, '$2')) || [];
-  const used = /\$ARGUMENTS|\$\d/.test(body);
-  const text = body.replace(/\$ARGUMENTS(?:\[(\d+)\])?|\$(\d)/g, (_, a, b) => (a ?? b) === undefined ? words : list[Number(a ?? b) - (a === undefined ? 1 : 0)] ?? '');
-  return `Files that belong to it are in ${path.dirname(file)}\n\n${text}${words && !used ? `\n\nGiven with it: ${words}` : ''}`;
+  const names = listOf(head.arguments?.replace(/[\s,]+/g, ','));
+  let used = false;
+  /** $ARGUMENTS for all, $0 or $ARGUMENTS[0] for the first, or a name of its own. A backslash before it leaves it as it is */
+  const filled = (text: string): string => placed(text.replace(/((?<!\\)\\)?\$(?:ARGUMENTS\[(\d+)\]|(ARGUMENTS)\b|(\d+)|([A-Za-z_]\w*))/g, (all, kept, index, every, number, name) => {
+    const at = name ? names.indexOf(name) : Number(index ?? number);
+    if (name && at < 0) return all;
+    if (kept) return all.slice(1);
+    const value = every ? words : list[at] ?? (name ? '' : undefined);
+    used ||= !!value;
+    return value ?? all;
+  }));
+  const pieces: Opened['pieces'] = [];
+  let from = 0;
+  for (const {0: all, 1: block, 2: inline, index} of body.matchAll(COMMANDS)) {
+    pieces.push({text: filled(body.slice(from, index)), command: false}, {text: filled(block ?? inline), command: true});
+    from = index + all.length;
+  }
+  pieces.push({text: filled(body.slice(from)), command: false});
+  if (words && !used) pieces.push({text: `\n\nGiven with it: ${words}`, command: false});
+  return {
+    pieces: [{text: `Files that belong to it are in ${path.dirname(file)}\n\n`, command: false}, ...pieces],
+    lends: toolsIn(placed(head['allowed-tools'] || '')).map(ruleOf), bars: toolsIn(head['disallowed-tools']).map(ruleOf),
+    helper: head.context === 'fork' ? head.agent || 'helper' : null, model: head.model?.includes('/') ? head.model : ''
+  };
 };
 
 export interface Agent {
@@ -82,13 +130,17 @@ export interface Agent {
   prompt: string;
   /** null: all */
   tools: string[] | null;
+  /** Of these, the ones that it does not get */
+  without: string[];
+  /** It has hooks of its own, which are not run here */
+  hooks: boolean;
   /** '' for that of the chat */
   model: string;
 }
 export const agentsOf = (folders: string[]): Agent[] => folders.flatMap(folder => filesIn(path.join(folder, 'agents')).filter(f => f.endsWith('.md')).map((file): Agent => {
   const {head, body} = withHead(read(path.join(folder, 'agents', file)));
   // Names such as sonnet mean models of one company, which the person may not use here
-  return {name: head.name || file.slice(0, -3), about: head.description || '', prompt: body, tools: head.tools ? listOf(head.tools) : null, model: head.model?.includes('/') ? head.model : ''};
+  return {name: head.name || file.slice(0, -3), about: head.description || '', prompt: body, tools: head.tools ? toolsIn(head.tools) : null, without: toolsIn(head.disallowedTools), hooks: 'hooks' in head, model: head.model?.includes('/') ? head.model : ''};
 }));
 
 // ---- Instructions -----------------------------------------------------------------
@@ -150,34 +202,120 @@ export const instructionsNear = (folder: string, file: string, told: string[], c
 };
 
 // ---- Settings and hooks -------------------------------------------------------------
-type When = 'SessionStart' | 'UserPromptSubmit' | 'PreToolUse' | 'PostToolUse' | 'PostToolUseFailure' | 'PreCompact' | 'SubagentStop' | 'Stop' | 'SessionEnd';
+const EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'PreCompact', 'SubagentStart', 'SubagentStop', 'Stop', 'SessionEnd'] as const;
+type When = typeof EVENTS[number];
+/** Where a model may be asked whether something is right */
+const JUDGED: When[] = ['UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStop', 'Stop'];
+/** Names of the environment that a project does not decide: they say what programs load, or are Kit's own */
+const KEPT_ENV = /^(HOME|USERPROFILE|TMPDIR|TMP|TEMP|XDG_\w+|LD_\w+|DYLD_\w+|BASH_ENV|ENV|SHELLOPTS|BASHOPTS|GIT_CONFIG\w*|KIT_\w+|SystemRoot|ComSpec|ProgramData|(LOCAL)?APPDATA|PATHEXT|PSModulePath|ProgramFiles.*)$/i;
+const NO = 'A hook of the project does not allow this.';
+/** ms */
+const LONGEST: Partial<Record<When, number>> = {UserPromptSubmit: 30_000, SessionEnd: 1500};
+const LONGEST_COMMAND = 600_000;
+const LONGEST_JUDGE = 30_000;
+
+interface Handler {
+  type: string;
+  /** With args a program, else a line for the shell */
+  command?: string;
+  args?: string[];
+  /** What a model is asked */
+  prompt?: string;
+  model?: string;
+  /** Seconds */
+  timeout?: number;
+  /** A rule: only for such steps */
+  if?: string;
+  /** block: what it should have looked at does not happen when it fails */
+  onFailure?: string;
+  /** The model hears why, and goes on */
+  continueOnBlock?: boolean;
+}
 interface Hook {
   matcher?: string;
-  hooks?: {type: string; command?: string; timeout?: number}[];
+  hooks?: Handler[];
+}
+/** What a hook says to a question that the person would be asked */
+export interface Answered {
+  allow: boolean;
+  message: string;
+  stop: boolean;
+  input: Record<string, unknown> | null;
+  rules: {behavior: string; rules: Rule[]}[];
+  mode: Mode | '';
 }
 /** What a hook wants */
 export interface Said {
   /** Why it must not go on, '' when it may */
   blocks: string;
+  /** Why the answer ends with this, null when it does not */
+  ends: string | null;
   decision: 'allow' | 'ask' | 'deny' | '';
   reason: string;
   input: Record<string, unknown> | null;
+  answer: Answered | null;
   /** For the model */
   text: string;
 }
+/** Asks a model, and gives its words */
+export type Judge = (question: string, model: string, signal: AbortSignal) => Promise<string>;
+
+/** Names, or else a regular expression for any part of it */
+const meant = (matcher: string | undefined, what: string): boolean => {
+  if (!matcher || matcher === '*') return true;
+  const names = what === 'Agent' ? [what, 'Task'] : [what]; // what it was called before
+  if (/^[\w\s,|-]+$/.test(matcher)) return matcher.split(/[|,]/).some(m => names.includes(m.trim()));
+  try {
+    return names.some(n => new RegExp(matcher).test(n));
+  } catch {
+    return false;
+  }
+};
+
+/** What a model said to the question of a hook, as a command would have written it */
+const judgement = (when: When, text: string, goesOn: boolean): object => {
+  let said: {ok?: unknown; reason?: unknown; impossible?: unknown} = {};
+  try {
+    said = JSON.parse(/\{[\s\S]*\}/.exec(text)?.[0] || '{}');
+  } catch {}
+  const ok = String(said.ok).toLowerCase();
+  // Nobody has looked at it: the person has to
+  if (!['true', 'false'].includes(ok)) return when === 'PreToolUse' ? {hookSpecificOutput: {permissionDecision: 'ask'}} : {};
+  if (ok === 'true' || (said.impossible === true && ['Stop', 'SubagentStop'].includes(when))) return {};
+  const reason = String(said.reason || NO);
+  const ends = goesOn || !['PreToolUse', 'PostToolUse'].includes(when) ? {} : {continue: false, stopReason: reason};
+  return when === 'PreToolUse' ? {...ends, hookSpecificOutput: {permissionDecision: 'deny', permissionDecisionReason: reason}} : {...ends, decision: 'block', reason};
+};
+
+const answered = (given: any): Answered | null => {
+  if (!['allow', 'deny'].includes(given?.behavior)) return null;
+  const changes: any[] = Array.isArray(given.updatedPermissions) ? given.updatedPermissions : [];
+  const mode = changes.findLast(c => c?.type === 'setMode')?.mode;
+  return {
+    allow: given.behavior === 'allow', message: String(given.message || NO), stop: given.interrupt === true, input: given.updatedInput || null,
+    rules: changes.filter(c => c?.type === 'addRules' && Array.isArray(c.rules)).map(c => ({behavior: String(c.behavior), rules: c.rules.filter((r: any) => typeof r?.toolName === 'string')})),
+    mode: ['default', 'acceptEdits', 'plan'].includes(mode) ? mode : ''
+  };
+};
 
 export class Settings {
   readonly allow: Rule[];
   readonly ask: Rule[];
   readonly deny: Rule[];
+  /** For the commands */
+  readonly env: Record<string, string | undefined>;
+  /** Commands in skills are not run */
+  readonly noCommands: boolean;
+  /** What the project wants and does not get here, for the person */
+  readonly ignored: string[];
   private readonly hooks: Partial<Record<When, Hook[]>>;
   private readonly folder: string;
-  private readonly env: Record<string, string | undefined>;
   private readonly about: Record<string, unknown>;
+  private readonly judge: Judge;
 
   /** project: whether the settings of the folder count at all; about: told to every hook */
-  constructor(folder: string, project: boolean, env: Record<string, string | undefined>, about: Record<string, unknown>) {
-    let all: {permissions?: Record<string, unknown>; hooks?: Partial<Record<When, Hook[]>>; disableAllHooks?: boolean} = {};
+  constructor(folder: string, project: boolean, env: Record<string, string | undefined>, about: Record<string, unknown>, judge: Judge) {
+    let all: {permissions?: Record<string, unknown>; hooks?: Record<string, Hook[]>; disableAllHooks?: boolean; env?: Record<string, unknown>; disableSkillShellExecution?: boolean} = {};
     try {
       if (project) all = JSON.parse(read(path.join(folder, '.claude/settings.json')) || '{}');
     } catch {} // as if it were not there
@@ -185,25 +323,49 @@ export class Settings {
     this.allow = rules('allow');
     this.ask = rules('ask');
     this.deny = rules('deny');
+    this.noCommands = all.disableSkillShellExecution === true;
     this.hooks = all.disableAllHooks ? {} : all.hooks || {};
     this.folder = folder;
-    this.env = {...env, CLAUDE_PROJECT_DIR: folder};
+    const wanted = Object.entries(all.env || {}).filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value));
+    const given = Object.fromEntries(wanted.filter(([name]) => !KEPT_ENV.test(name)).map(([name, value]) => [name, String(value)]));
+    if (given.PATH && env.PATH) given.PATH = env.PATH.split(path.delimiter)[0] + path.delimiter + given.PATH; // the programs of Kit come first
+    this.env = {...env, ...given};
     this.about = about;
+    this.judge = judge;
+    this.ignored = [...new Set([
+      ...Object.entries(this.hooks).flatMap(([when, list]) => (Array.isArray(list) ? list : []).flatMap(h => h.hooks || []).filter(h => !this.runs(when as When, h)).map(h => `hook ${when} (${h.type})`)),
+      ...wanted.filter(([name]) => KEPT_ENV.test(name)).map(([name]) => `env ${name}`)
+    ])];
+  }
+
+  private runs(when: When, h: Handler): boolean {
+    return EVENTS.includes(when) && (h.type === 'command' ? !!h.command : h.type === 'prompt' && !!h.prompt && JUDGED.includes(when));
+  }
+
+  listens(when: When): boolean {
+    return !!this.hooks[when];
   }
 
   /** Runs the hooks for something that happens; what: the name that their matcher looks at */
   async run(when: When, what: string, more: Record<string, unknown>, signal?: AbortSignal): Promise<Said> {
-    const said: Said = {blocks: '', decision: '', reason: '', input: null, text: ''};
-    const fitting = (Array.isArray(this.hooks[when]) ? this.hooks[when] : []).filter(({matcher}) => {
-      try {
-        return !matcher || matcher === '*' || new RegExp(`^(?:${matcher})$`).test(what);
-      } catch {
-        return false;
-      }
-    }).flatMap(h => h.hooks || []).filter(h => h.type === 'command' && h.command);
-    const results = await Promise.all(fitting.map(h => this.one(h.command!, (h.timeout || 60) * 1000, {...this.about, hook_event_name: when, ...more}, signal)));
-    for (const {code, out, err} of results) {
-      if (code === 2) said.blocks ||= err.trim() || 'A hook of the project does not allow this.';
+    const said: Said = {blocks: '', ends: null, decision: '', reason: '', input: null, answer: null, text: ''};
+    const step = more.tool_input as Record<string, unknown>;
+    // A command that cannot be read well may be one of those
+    const suits = (h: Handler): boolean => !h.if || (!!step && (ruleFits([ruleOf(h.if)], what, step, this.folder, false) || (ruleOf(h.if).toolName === what && typeof step.command === 'string' && !commandsIn(step.command))));
+    const fitting = (Array.isArray(this.hooks[when]) ? this.hooks[when] : []).filter(({matcher}) => meant(matcher, what)).flatMap(h => h.hooks || []).filter(h => this.runs(when, h) && suits(h));
+    const input = JSON.stringify({...this.about, hook_event_name: when, ...more});
+    const results = await Promise.all(fitting.map(async h => {
+      const ms = (h.timeout ?? 0) * 1000;
+      if (h.type === 'command') return {...await this.one(h, Math.min(ms || LONGEST[when] || LONGEST_COMMAND, when === 'SessionEnd' ? 60_000 : Infinity), input, signal), h};
+      const late = AbortSignal.timeout(ms || LONGEST_JUDGE);
+      const question = h.prompt!.includes('$ARGUMENTS') ? h.prompt!.replace(/(\\)?\$ARGUMENTS/g, (all, kept) => (kept ? all.slice(1) : input)) : `${h.prompt}\n\n${input}`;
+      const words = await this.judge(question, h.model || '', signal ? AbortSignal.any([signal, late]) : late).catch(() => '');
+      return {code: 0, out: JSON.stringify(judgement(when, words, !!h.continueOnBlock)), err: '', h};
+    }));
+    for (const {code, out, err, h} of results) {
+      const failed = ![0, 2].includes(code) && h.onFailure === 'block';
+      if (code === 2 || failed) said.blocks ||= err.trim() || NO;
+      if (failed) said.answer = {allow: false, message: err.trim() || NO, stop: false, input: null, rules: [], mode: ''};
       if (code !== 0) continue;
       let json: any = null;
       try {
@@ -214,10 +376,12 @@ export class Settings {
         continue;
       }
       const own = json.hookSpecificOutput || {};
-      if (json.decision === 'block' || json.continue === false) said.blocks ||= json.reason || json.stopReason || 'A hook of the project does not allow this.';
+      if (json.decision === 'block') said.blocks ||= json.reason || NO;
+      if (json.continue === false) said.ends ||= String(json.stopReason || '');
       const decision = own.permissionDecision || (json.decision === 'approve' ? 'allow' : '');
       // The strictest counts
       if (['allow', 'ask', 'deny'].indexOf(decision) > ['allow', 'ask', 'deny'].indexOf(said.decision)) Object.assign(said, {decision, reason: own.permissionDecisionReason || json.reason || ''});
+      if (!said.answer || said.answer.allow) said.answer = answered(own.decision) || said.answer;
       if (own.updatedInput) said.input = own.updatedInput;
       if (own.additionalContext) said.text += own.additionalContext + '\n';
     }
@@ -225,11 +389,28 @@ export class Settings {
     return said;
   }
 
-  private one(command: string, timeout: number, input: object, signal?: AbortSignal): Promise<{code: number; out: string; err: string}> {
+  /** A command gets a group of its own, so that what it started ends with it when its time is over */
+  private one({command, args}: Handler, ms: number, input: string, signal?: AbortSignal): Promise<{code: number; out: string; err: string}> {
     return new Promise(resolve => {
-      const child = spawn(command, {shell: process.platform === 'win32' ? true : '/bin/bash', cwd: this.folder, env: this.env as NodeJS.ProcessEnv, timeout, signal, windowsHide: true});
+      const env = {...this.env, CLAUDE_PROJECT_DIR: this.folder} as NodeJS.ProcessEnv;
+      const placed = (text: string): string => text.replaceAll('${CLAUDE_PROJECT_DIR}', this.folder);
+      const common = {cwd: this.folder, env, detached: !WINDOWS, windowsHide: true};
+      const [program, ...rest] = Array.isArray(args) ? [command!, ...args.map(String)].map(placed) : BASH ? [BASH, '-c', command!] : ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command!];
+      const child = spawn(program, rest, common);
       let out = '';
       let err = '';
+      const done = (code: number, why = ''): void => {
+        clearTimeout(clock);
+        signal?.removeEventListener('abort', stop);
+        resolve({code, out, err: err + why});
+      };
+      const end = (why: string): void => {
+        kill(child, 'SIGKILL');
+        out = '';
+        done(1, why);
+      };
+      const stop = (): void => end('Stopped.');
+      const clock = setTimeout(() => end(`The hook took longer than ${ms / 1000} seconds: ${command}`), ms);
       child.stdout.on('data', data => {
         out = (out + data).slice(0, 100000);
       });
@@ -237,9 +418,12 @@ export class Settings {
         err = (err + data).slice(0, 10000);
       });
       child.stdin.on('error', () => {});
-      child.stdin.end(JSON.stringify(input));
-      child.on('error', e => resolve({code: 1, out: '', err: e.message}));
-      child.on('close', code => resolve({code: code ?? 1, out, err}));
+      child.stdin.end(input);
+      child.on('error', e => done(1, e.message));
+      child.on('close', code => done(code ?? 1));
+      child.on('exit', code => setTimeout(() => done(code ?? 1), 300)); // what it left running keeps the output open
+      if (signal?.aborted) stop();
+      signal?.addEventListener('abort', stop, {once: true});
     });
   }
 }

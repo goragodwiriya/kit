@@ -15,11 +15,14 @@ export type WireJob = Omit<Job, 'tools'> & {
   home: string;
 };
 
+type WireRequest = Omit<Request, 'signal' | 'harmless'> & {harmless: boolean};
+
 /** What the engine asks Kit, and what it gets */
 export interface Calls {
   before: [Step, Verdict];
   after: [{id: string; result: unknown; edited: boolean}, null];
-  approve: [Omit<Request, 'signal' | 'harmless'> & {harmless: boolean}, Approval];
+  settled: [WireRequest, Approval | null];
+  approve: [WireRequest, Approval];
   own: [{tool: string; input: unknown}, {content: Content[]; isError?: boolean}];
   /** A picture that is too large for a model; base64, null when it cannot be made smaller */
   shrink: [string, string | null];

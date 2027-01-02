@@ -599,6 +599,7 @@ class Chat {
       this.turn = engine.start(owner.job(this, password, servers, guidance), inbox, {
         before: step => this.before(answer, step),
         after: (id, did, edited) => this.circles.after(id, did, edited),
+        settled: request => this.settled(request),
         approve: request => this.approve(request)
       }, this.abort.signal);
       for await (const event of this.turn.events) {
@@ -798,6 +799,9 @@ class Chat {
         this.push({type: 'note', text: tr(`ย่อแชตไม่สำเร็จ: ${short ? 'แชตยังมีคำถามน้อยเกินกว่าจะย่อได้' : clip(error, 300)}`, `The chat could not be shortened: ${short ? 'the chat has too few questions to be shortened' : clip(error, 300)}`)});
         break;
       }
+      case 'ignored':
+        this.push({type: 'note', text: tr(`เครื่องยนต์ของ Kit ยังไม่รองรับสิ่งเหล่านี้ที่โปรเจ็คตั้งไว้ใน .claude จึงข้ามไป: ${clip(event.what.join(', '), 600)}`, `Kit's engine does not know these settings of the project in .claude yet and leaves them out: ${clip(event.what.join(', '), 600)}`)});
+        break;
       case 'trouble':
         answer.error = clip(event.text, 600);
         break;
@@ -818,8 +822,8 @@ class Chat {
   }
 
   // ---- Approval -------------------------------------------------------------
-  /** The engine wants to do something that needs approval */
-  private async approve({id, tool, input, signal, always: suggested, harmless}: Request): Promise<Approval> {
+  /** What needs no answer of the person, or must not be */
+  private async settled({tool, input, harmless}: Request): Promise<Approval | null> {
     const {sandbox} = this.owner;
     const inside = sandbox && tool === 'Bash' && !input.dangerouslyDisableSandbox && !guard(input.command);
     // An engine may ask about a command that it cannot read well, and while it plans about every one; the sandbox holds them all
@@ -832,6 +836,15 @@ class Chat {
     if (!this.row.project && !server) {
       return {allow: false, message: 'This chat cannot change files or run commands. Say what you wanted to do, and that the user can start a chat in a project for it.'};
     }
+    return null;
+  }
+
+  /** The engine wants to do something that needs approval */
+  private async approve(request: Request): Promise<Approval> {
+    const settled = await this.settled(request);
+    if (settled) return settled;
+    const {id, tool, input, signal, always: suggested} = request;
+    const {sandbox} = this.owner;
     const i = this.parts.findIndex(p => p.id === id);
     const part = i >= 0 ? this.parts[i] : describe(tool, input, this.folder);
     if (part.kind === 'look') part.kind = 'other';

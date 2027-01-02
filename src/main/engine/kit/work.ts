@@ -4,16 +4,18 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import {randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
-import type {Content, Event, Rule, Said, Standing} from '../engine.ts';
+import type {Approval, Content, Event, Rule, Said, Standing} from '../engine.ts';
 import type {Input} from '../parts.ts';
 import {sweep} from '../sandbox.ts';
 import {startServers, type McpServer} from './mcp.ts';
+import {mentioned} from './mentions.ts';
 import {ask, guessTokens, Refusal, type Answer, type Block, type Ears, type ToolText} from './model.ts';
-import {CALL_HINT, CUT_HINT, HELPERS, MODE_NOTES, PAGE_PROMPT, SILENT_HINT, SUMMARY_PROMPT, summaryText, WORK_PROMPT, WRITTEN_CALL} from './prompts.ts';
-import {closedTo, ruleFits, ruleOf, textOf} from './rules.ts';
+import {CALL_HINT, CUT_HINT, HELPERS, JUDGE_PROMPT, MODE_NOTES, PAGE_PROMPT, SILENT_HINT, SUMMARY_PROMPT, summaryText, WORK_PROMPT, WRITTEN_CALL} from './prompts.ts';
+import {closedTo, commandsIn, ruleFits, ruleOf, textOf} from './rules.ts';
 import {Keeper, Session, spoken, Talk, type Entry} from './session.ts';
-import {agentsOf, instructionsFor, Settings, skillsOf, skillText, type Agent, type Skill} from './settings.ts';
+import {agentsOf, instructionsFor, openSkill, Settings, skillsOf, type Agent, type Answered, type Skill} from './settings.ts';
 import {filesTools, plainOf, short, textBlocks} from './tools/files.ts';
 import {searchTools} from './tools/search.ts';
 import {Cage, OUTPUTS, shellTools} from './tools/shell.ts';
@@ -41,6 +43,12 @@ const MAX_ROUNDS = 80;
 const EDITS = ['Edit', 'Write', 'NotebookEdit'];
 /** What a helper cannot do: only the chat itself talks to the person */
 const ONLY_CHAT = ['Agent', 'AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode'];
+/** So long a hook may think before the person is asked what it may answer */
+const HOOK_FIRST_MS = 1000;
+/** They end with 1 when they find nothing, or a difference */
+const FINDS = /^(grep|rg|find|diff|cmp|test|\[)$|^git (grep|diff)$/;
+/** Hooks of a project know the helpers by the names that Claude Code gives its own */
+const KNOWN_AS: Record<string, string> = {explore: 'Explore', helper: 'general-purpose'};
 
 /** The way to Kit */
 export interface Link {
@@ -90,11 +98,23 @@ interface Mind {
   of: string;
   /** Added to the next request only */
   hint: string;
+  /** What kind of helper it is, for hooks; '' for the chat itself */
+  kind: string;
+  /** Skills that are used now let it do this without asking, and keep it from that */
+  lent: Rule[];
+  barred: Rule[];
+  /** A hook ended the answer, for this reason */
+  ends: string | null;
 }
 
 class Stopped extends Error {}
 
 const wordsOf = (content: Block[]): string => content.filter(b => b.type === 'text').map(b => b.text).join('\n\n').trim();
+/** Whether a list of tools, as agents have it, means this one: by its name, or by its server */
+const names = (list: string[], tool: string): boolean => list.some(entry => {
+  const {toolName: name} = ruleOf(entry);
+  return name === tool || (name.startsWith('mcp__') && tool.startsWith(name.endsWith('*') ? name.slice(0, -1) : name + '__'));
+});
 const longestFor = (window: number): number => (window < SMALL_WINDOW ? Math.round(window / 8) : LONGEST);
 
 export class Work {
@@ -117,6 +137,8 @@ export class Work {
   private abort = new AbortController();
   /** What the model has written of an answer that is not done */
   private writing = '';
+  /** What hooks say when the work begins or goes on */
+  private opening = '';
 
   constructor(job: WireJob, link: Link, inbox: Inbox) {
     this.job = job;
@@ -127,11 +149,14 @@ export class Work {
     this.session = new Session(job.home, job.session, job.at || job.leaf);
     this.closed = closedTo(job.closed);
     const own = [path.join(job.folder, '.claude')];
-    this.settings = new Settings(job.folder, job.project, job.env, {session_id: this.session.id, cwd: job.folder, transcript_path: path.join(this.session.folder, 'chat.jsonl')});
+    this.settings = new Settings(job.folder, job.project, job.env, {session_id: this.session.id, cwd: job.folder, transcript_path: path.join(this.session.folder, 'chat.jsonl')}, async (question, model, signal) => {
+      const {content} = await ask({...job.relay, model: model.includes('/') ? model : job.model, system: JUDGE_PROMPT, tools: [], longest: 4000, signal, messages: [{role: 'user', content: [{type: 'text', text: question}]}]}, DEAF);
+      return wordsOf(content);
+    });
     this.skills = job.project ? skillsOf(own) : [];
     this.agents = job.project ? [
-      ...(job.reviewer ? [{name: 'reviewer', about: job.reviewer.description, prompt: job.reviewer.prompt, tools: job.reviewer.tools, model: job.reviewer.model}] : []),
-      ...agentsOf(own), ...HELPERS.map(h => ({...h, model: ''}))
+      ...(job.reviewer ? [{name: 'reviewer', about: job.reviewer.description, prompt: job.reviewer.prompt, tools: job.reviewer.tools, without: [], hooks: false, model: job.reviewer.model}] : []),
+      ...agentsOf(own), ...HELPERS.map(h => ({...h, without: [], hooks: false, model: ''}))
     ] : [];
     this.servers = startServers(job.servers, job.env, job.folder);
     this.cage = job.sandbox ? new Cage(job.sandbox, job.folder, host => this.mayReach(host)) : null;
@@ -144,11 +169,16 @@ export class Work {
     this.keeper = new Keeper(this.session, first.id);
     await Promise.race([Promise.all(this.servers.map(s => s.ready)), new Promise(resolve => setTimeout(resolve, SERVERS_MS).unref()), new Promise(resolve => this.abort.signal.addEventListener('abort', resolve, {once: true}))]);
     this.main = this.chat();
+    const source = this.session.entries.length ? 'resume' : 'startup';
+    const ignored = [...this.settings.ignored, ...[...this.skills, ...this.agents].filter(s => s.hooks).map(s => `hooks: ${s.name}`)];
+    if (source === 'startup' && ignored.length) this.link.tell({type: 'ignored', what: ignored});
+    this.opening = (await this.settings.run('SessionStart', source, {source}, this.abort.signal)).text;
     for (let said: Said | null = first; said; said = await this.inbox.next()) {
       if (said !== first) this.link.tell({type: 'heard', id: said.id, read: true});
       await this.question(said);
       this.abort = new AbortController();
     }
+    await this.settings.run('SessionEnd', 'other', {reason: 'other'});
   }
 
   /** Ends the answer, and what the person said meanwhile is not read any more */
@@ -167,14 +197,18 @@ export class Work {
     const {tell} = this.link;
     const text = typeof content === 'string' ? content : '';
     this.writing = '';
+    Object.assign(this.main, {lent: [], barred: [], ends: null});
     try {
       if (signal.aborted) throw new Stopped();
       if (/^\/compact(\s|$)/.test(text)) {
         await this.sum(this.main, false, text.slice(8).trim(), signal);
       } else {
-        this.session.add('user', await this.asked(content));
+        const asked = await this.asked(content);
+        tell({type: 'leaf', id: this.session.leaf}); // what a skill has done by now stays, also when the model breaks off
+        this.session.add('user', asked);
         await this.answer(this.main, signal);
       }
+      if (this.main.ends) tell({type: 'trouble', text: this.main.ends});
       tell({type: 'answered', ok: true, error: ''});
     } catch (e) {
       if (signal.aborted) {
@@ -194,19 +228,22 @@ export class Work {
   /** What the person wrote, with what the model has to know beside it */
   private async asked(content: Said['content']): Promise<Block[]> {
     const {session, job, settings} = this;
+    const {signal} = this.abort;
     const blocks = await this.blocksOf(content);
     const about: string[] = [];
     const day = new Date().toDateString();
     const fresh = !session.entries.length;
     if (job.project) {
-      if (fresh) about.push(this.git(), (await settings.run('SessionStart', 'startup', {source: 'startup'}, this.abort.signal)).text);
+      if (fresh) about.push(this.git());
+      // Hooks often say the same every time, and the chat still has it
+      if (!session.entries.some(e => e.content.some(b => b.text?.includes(this.opening)))) about.push(this.opening);
       const {text} = blocks.at(-1)!;
-      const hook = await settings.run('UserPromptSubmit', '', {prompt: text || ''}, this.abort.signal);
-      if (hook.blocks) throw new Refusal(hook.blocks, 400);
+      const hook = await settings.run('UserPromptSubmit', '', {prompt: text || ''}, signal);
+      if (hook.blocks || hook.ends !== null) throw new Refusal(hook.blocks || hook.ends || 'A hook of the project ended this.', 400);
       about.push(hook.text);
       const [, name, words] = /^\/([\w:.-]+)(?:\s+([\s\S]*))?$/.exec(text?.trim() || '') || [];
       const skill = name && this.skills.find(s => s.name === name);
-      if (skill) about.push(`The user calls the skill ${name}:\n${skillText(skill, words || '')}`);
+      if (skill) about.push(await this.called(skill, words || ''));
       if (session.state.mode !== this.mode) about.push(MODE_NOTES[this.mode] || '');
       session.note({mode: this.mode});
     }
@@ -215,7 +252,64 @@ export class Work {
       session.note({day});
     }
     const notes = about.filter(Boolean).join('\n\n');
+    blocks.unshift(...await this.mentioned(blocks));
     return [...(notes ? [{type: 'text', text: `<context>\n${notes}\n</context>`}] : []), ...blocks];
+  }
+
+  /** The person calls a skill, as /name */
+  private async called(skill: Skill, words: string): Promise<string> {
+    const {main} = this;
+    const {signal} = this.abort;
+    const id = `skill-${randomUUID()}`;
+    const step = {id, tool: 'Skill', input: {skill: skill.name, args: words}};
+    // What it does on the way is shown in this step
+    if (skill.forks) this.link.tell({type: 'step', step, aside: false});
+    try {
+      const text = await this.open(main, skill, words, {id, signal});
+      if (skill.forks) this.link.tell({type: 'result', id, result: {failed: false, output: text, pictures: []}});
+      return skill.forks ? `The user called the skill ${skill.name}. A helper has done what it says, and answers:\n${text}\nTell the user what came out of it.` : `The user calls the skill ${skill.name}:\n${text}`;
+    } catch (e) {
+      if (signal.aborted) throw e;
+      if (skill.forks) this.link.tell({type: 'result', id, result: {failed: true, output: (e as Error).message, pictures: []}});
+      throw new Refusal((e as Error).message, 400);
+    }
+  }
+
+  /** What a skill says, with what its commands print; or what a helper answers that it is for */
+  private async open(mind: Mind, skill: Skill, words: string, about: {id: string; signal: AbortSignal}): Promise<string> {
+    const {pieces, lends, bars, helper, model} = openSkill(skill, words, {folder: this.job.folder, session: this.session.id});
+    const forks = helper !== null && !mind.of; // a helper sends no others
+    const holds = {lent: [...mind.lent, ...lends], barred: [...mind.barred, ...bars]};
+    let text = '';
+    for (const {text: piece, command} of pieces) text += command ? await this.printed({...mind, ...holds}, piece, about.signal) : piece;
+    if (forks) return this.send(/^plan$/i.test(helper) ? 'explore' : helper, text, about, {lent: lends, barred: bars, model});
+    Object.assign(mind, holds);
+    return text;
+  }
+
+  /** Runs a command that stands in a skill, like one of the model: the person sees it, and is asked where that is needed */
+  private async printed(mind: Mind, command: string, signal: AbortSignal): Promise<string> {
+    if (this.settings.noCommands) return '[The settings of the project do not let skills run commands]';
+    const tool = mind.tools().find(t => ['Bash', 'PowerShell'].includes(t.name));
+    if (!tool) throw new Error('This skill runs a command, and there is no shell for it here.');
+    const call: Block = {type: 'tool_use', id: `skill-${randomUUID()}`, name: tool.name, input: {command}};
+    if (!mind.of) this.link.tell({type: 'step', step: {id: call.id!, tool: tool.name, input: call.input}, aside: false});
+    const result = await this.step(mind, call, tool, [tool], undefined, signal);
+    const text = plainOf(result.content);
+    const last = commandsIn(command)?.commands.at(-1)?.words || [];
+    const found = /\[Exit code 1\]$/.test(text) && (FINDS.test(last[0]) || FINDS.test(last.slice(0, 2).join(' ')));
+    if (result.is_error && !found) throw new Error(`The skill was not opened, because its command did not run well: ${command}\n${text}`);
+    return found ? text.replace(/\n?\[Exit code 1\]$/, '') : text;
+  }
+
+  /** Files that the person names as @path, for a model that could open them itself */
+  private async mentioned(content: Block[]): Promise<Block[]> {
+    const {job, settings, main} = this;
+    const read = main.tools().find(t => t.name === 'Read');
+    const text = content.at(-1)?.text || '';
+    if (!read || !text.includes('@') || text.startsWith('<file name=')) return []; // what is in a file that comes with the question is not the person's word
+    const own = text.slice(text.lastIndexOf('</earlier_conversation>') + 1); // what was said before another engine went on is old
+    return mentioned(own, this.placeFor(this.session), read, file => ruleFits(settings.deny, 'Read', {file_path: file}, job.folder, false), job.window, this.abort.signal);
   }
 
   private async blocksOf(content: Said['content']): Promise<Block[]> {
@@ -255,11 +349,11 @@ export class Work {
     const place = this.placeFor(session);
     const fixed = [
       ...this.toolsFor(place), ...own,
-      ...(job.project ? [askTool(), ...planTools(place), ...(this.skills.length ? [skillTool(this.skills)] : []), agentTool(this.agents, (name, task, about) => this.send(name, task, about))] : []),
+      ...(job.project ? [askTool(), ...planTools(place), ...this.skillsFor(() => this.main), agentTool(this.agents, (name, task, about) => this.send(name, task, about))] : []),
       ...(this.deferred ? [searchTool(this.servers, names => session.note({found: [...new Set([...session.state.found, ...names])]}))] : [])
     ];
     return {
-      talk: session, model: job.model, window: job.window, of: '', hint: '',
+      talk: session, model: job.model, window: job.window, of: '', hint: '', kind: '', lent: [], barred: [], ends: null,
       system: this.system(job.project ? `${WORK_PROMPT}\n\n${job.prompt}` : job.prompt, true),
       tools: () => [...fixed, ...(this.deferred ? session.state.found.flatMap(name => mcp.get(name) || []) : mcp.values())]
     };
@@ -268,7 +362,7 @@ export class Work {
   private placeFor(talk: Talk): Place {
     const {job} = this;
     return {
-      folder: job.folder, project: job.project, session: talk, keeper: this.keeper, mode: () => this.mode, closed: this.closed, env: job.env,
+      folder: job.folder, project: job.project, session: talk, keeper: this.keeper, mode: () => this.mode, closed: this.closed, env: this.settings.env,
       reads: job.reads && [...job.reads, OUTPUTS], shrink: data => this.link.call('shrink', data)
     };
   }
@@ -300,20 +394,29 @@ export class Work {
     ].join('\n\n');
   }
 
-  /** Sends a helper, and gives its last words */
-  private async send(name: string, task: string, {id, signal}: {id: string; signal: AbortSignal}): Promise<string> {
+  private skillsFor(mind: () => Mind): Tool[] {
+    return this.skills.some(s => !s.byHand) ? [skillTool(this.skills, (skill, words, about) => this.open(mind(), skill, words, about))] : [];
+  }
+
+  /** Sends a helper, and gives its last words. skill: what holds for one that does what a skill says */
+  private async send(name: string, task: string, {id, signal}: {id: string; signal: AbortSignal}, skill = {lent: [] as Rule[], barred: [] as Rule[], model: ''}): Promise<string> {
     const agent = this.agents.find(a => a.name.toLowerCase() === name.toLowerCase()) || (/^general/i.test(name) ? this.agents.find(a => a.name === 'helper') : undefined);
     if (!agent) throw new Error(`There is no helper ${name}. There are ${this.agents.map(a => a.name).join(', ')}.`);
     const talk = new Talk();
-    const model = agent.model || this.job.model;
-    const wanted = agent.tools?.map(t => ruleOf(t).toolName);
-    const more = this.main.tools().filter(t => t.name.startsWith('mcp__') || ['Skill', 'ToolSearch'].includes(t.name));
-    const tools = [...this.toolsFor(this.placeFor(talk)), ...more].filter(t => !ONLY_CHAT.includes(t.name) && (!wanted || wanted.includes(t.name)));
-    const mind: Mind = {talk, model, window: model === this.job.model ? this.job.window : Math.min(this.job.window, 128000), system: this.system(agent.prompt, false), tools: () => tools, of: id, hint: ''};
-    talk.add('user', [{type: 'text', text: `Today is ${new Date().toDateString()}.\n\n${task}`}]);
+    const model = skill.model || agent.model || this.job.model;
+    const fits = ({name: tool}: Tool): boolean => !ONLY_CHAT.includes(tool) && (!agent.tools || names(agent.tools, tool)) && !names(agent.without, tool);
+    const own = [...this.toolsFor(this.placeFor(talk)), ...this.skillsFor(() => mind)];
+    const mind: Mind = {
+      talk, model, window: model === this.job.model ? this.job.window : Math.min(this.job.window, 128000), system: this.system(agent.prompt, false), of: id, hint: '',
+      kind: KNOWN_AS[agent.name] || agent.name, lent: skill.lent, barred: skill.barred, ends: null,
+      tools: () => [...own, ...this.main.tools().filter(t => t.name.startsWith('mcp__') || t.name === 'ToolSearch')].filter(fits) // with those that it has looked up
+    };
+    const about = {agent_id: id, agent_type: mind.kind};
+    const {text} = await this.settings.run('SubagentStart', mind.kind, about, signal);
+    talk.add('user', [{type: 'text', text: [`Today is ${new Date().toDateString()}.`, text, task].filter(Boolean).join('\n\n')}]);
     await this.answer(mind, signal);
-    await this.settings.run('SubagentStop', agent.name, {agent_type: agent.name}, signal);
-    return wordsOf(talk.entries.findLast(e => e.role === 'assistant' && wordsOf(e.content))?.content || []) || 'The helper said nothing.';
+    const words = wordsOf(talk.entries.findLast(e => e.role === 'assistant' && wordsOf(e.content))?.content || []);
+    return [words, mind.ends && `A hook of the project ended the work of the helper: ${mind.ends}`].filter(Boolean).join('\n\n') || 'The helper said nothing.';
   }
 
   // ---- Asking the model -----------------------------------------------------------
@@ -353,16 +456,19 @@ export class Work {
           add('user', said);
           continue;
         }
-        const hook = of ? null : await this.settings.run('Stop', '', {stop_hook_active: kept > 0}, signal);
-        if (!hook?.blocks || kept++ >= 3) return;
-        add('user', [{type: 'text', text: `A hook of the project says that you are not done: ${hook.blocks}`}]);
+        const about = {stop_hook_active: kept > 0, permission_mode: this.mode, last_assistant_message: text};
+        const hook = await (of ? this.settings.run('SubagentStop', mind.kind, {...about, agent_id: of, agent_type: mind.kind}, signal) : this.settings.run('Stop', '', about, signal));
+        if (hook.ends) mind.ends = hook.ends;
+        const why = hook.blocks || hook.text;
+        if (hook.ends !== null || !why || kept++ >= 3) return;
+        add('user', [{type: 'text', text: hook.blocks ? `A hook of the project says that you are not done: ${why}` : `A hook of the project says: ${why}`}]);
         continue;
       }
       silent = 0;
       const results = await this.steps(mind, calls, reply, signal);
-      add('user', [...results, ...(of || signal.aborted ? [] : await this.heard()), ...(of && rounds >= MAX_ROUNDS ? [{type: 'text', text: 'You have worked long enough. Call no more tools, and tell what you have.'}] : [])]);
+      add('user', [...results, ...(of || signal.aborted || mind.ends !== null ? [] : await this.heard()), ...(of && rounds >= MAX_ROUNDS ? [{type: 'text', text: 'You have worked long enough. Call no more tools, and tell what you have.'}] : [])]);
       if (signal.aborted) throw new Stopped();
-      if (of && rounds >= MAX_ROUNDS + 2) return;
+      if (mind.ends !== null || (of && rounds >= MAX_ROUNDS + 2)) return;
     }
   }
 
@@ -371,7 +477,8 @@ export class Work {
     const list: Block[] = [];
     for (const {id, content} of this.inbox.take()) {
       this.link.tell({type: 'heard', id, read: true});
-      list.push({type: 'text', text: 'The user says while you work:'}, ...await this.blocksOf(content));
+      const blocks = await this.blocksOf(content);
+      list.push({type: 'text', text: 'The user says while you work:'}, ...await this.mentioned(blocks), ...blocks);
     }
     return list;
   }
@@ -477,7 +584,8 @@ export class Work {
       if (!summary) throw new Refusal('The model wrote no summary');
       const stays = entries.slice(at);
       talk.note({told: []}); // the instructions for some of the files went with it
-      const notes = of ? '' : [`Today is ${new Date().toDateString()}.`, this.mode === 'plan' ? MODE_NOTES.plan : ''].filter(Boolean).join('\n\n');
+      const opening = of ? '' : (await this.settings.run('SessionStart', 'compact', {source: 'compact'}, signal)).text;
+      const notes = of ? '' : [`Today is ${new Date().toDateString()}.`, this.mode === 'plan' ? MODE_NOTES.plan : '', opening].filter(Boolean).join('\n\n');
       const content: Block[] = [{type: 'text', text: summaryText(summary) + (notes && `\n\n${notes}`)}];
       const size = guessTokens([mind.system, this.toolTexts(mind), content]);
       let last = talk.add('user', content, {summary: true, tokens: size});
@@ -535,15 +643,17 @@ export class Work {
       const verdict = await this.link.call('before', {id, tool: tool.name, input});
       if (verdict && 'input' in verdict) input = verdict.input;
       else if (verdict?.decision === 'deny') throw new Error(verdict.reason);
-      const about = {tool_name: tool.name, tool_input: input, tool_use_id: id, permission_mode: this.mode};
+      const about = {tool_name: tool.name, tool_input: input, tool_use_id: id, permission_mode: this.mode, ...(mind.of ? {agent_id: mind.of, agent_type: mind.kind} : {})};
       const hook = await this.settings.run('PreToolUse', tool.name, about, signal);
+      if (hook.ends !== null) mind.ends = mind.ends || hook.ends;
       if (hook.input) input = tool.parse(hook.input);
       if (hook.blocks || hook.decision === 'deny') throw new Error(hook.blocks || hook.reason || 'A hook of the project does not allow this.');
-      const forced = verdict && 'decision' in verdict ? 'ask' : hook.decision;
-      input = await this.allowed(mind, id, tool, input, forced, signal);
+      const guarded = !!verdict && 'decision' in verdict;
+      input = await this.allowed(mind, id, tool, input, {forced: guarded ? 'ask' : hook.decision, guarded}, signal);
       output = await tool.run(input, {id, signal});
       const after = await this.settings.run(output.failed ? 'PostToolUseFailure' : 'PostToolUse', tool.name, {...about, tool_response: plainOf(output.content).slice(0, 50000)}, signal);
-      const said = [hook.text, after.blocks, after.text].filter(Boolean).join('\n');
+      if (after.ends !== null) mind.ends = mind.ends || after.ends;
+      const said = [hook.text, after.blocks, after.ends, after.text].filter(Boolean).join('\n');
       if (said) output = {...output, content: [...textBlocks(output.content), {type: 'text', text: `A hook of the project says: ${said}`}]};
       void this.link.call('after', {id, result: output.content, edited: !output.failed && EDITS.includes(tool.name)});
     } catch (e) {
@@ -559,23 +669,30 @@ export class Work {
     return {type: 'tool_result', tool_use_id: id, content, ...(output.failed ? {is_error: true} : {})};
   }
 
-  /** The input that may be used. @throws Error for the model, when it may not */
-  private async allowed(mind: Mind, id: string, tool: Tool, input: Input, forced: string, signal: AbortSignal): Promise<Input> {
+  /** The input that may be used. guarded: Kit itself wants the person to decide. @throws Error for the model, when it may not */
+  private async allowed(mind: Mind, id: string, tool: Tool, input: Input, {forced, guarded}: {forced: string; guarded: boolean}, signal: AbortSignal): Promise<Input> {
     const {job, settings} = this;
     const fits = (rules: Rule[], every: boolean): boolean => ruleFits(rules, tool.name, input, job.folder, every);
     if (fits(settings.deny, false)) throw new Error('The settings of the project do not allow this. Do not work around that.');
+    if (fits(mind.barred, false)) throw new Error(`The skill that you use does not allow ${tool.name}. Do not work around that.`);
     let may: May = tool.permit?.(input) ?? 'ask';
     if (typeof may === 'object') throw new Error(may.no);
     const shell = ['Bash', 'PowerShell'].includes(tool.name);
     // A command outside of the sandbox could change something while the person waits for a plan
     const open = !shell || this.mode !== 'plan' || (this.cage && !input.dangerouslyDisableSandbox);
-    if (forced === 'ask' || fits(settings.ask, false)) may = 'ask';
-    else if (open && (forced === 'allow' || fits([...this.rules, ...settings.allow], true))) may = 'yes';
-    if (may === 'yes') return input;
     const always = tool.always?.(input) || null;
+    // A skill that may use a whole tool does not mean work outside of the sandbox or the project, and no files that decide what runs here
+    const lent = mind.lent.filter(r => r.ruleContent || !(input.dangerouslyDisableSandbox || (EDITS.includes(tool.name) && !always)));
+    if (forced === 'ask' || fits(settings.ask, false)) may = 'ask';
+    else if (open && (forced === 'allow' || fits([...this.rules, ...settings.allow, ...lent], true))) may = 'yes';
+    if (may === 'yes') return input;
     const standing: Standing | null = !always || forced === 'ask' ? null : always === 'edits' ? {type: 'edits', show: []} : {type: 'rules', rules: always, show: always.map(textOf)};
     const harmless = tool.reads && tool.name.startsWith('mcp__');
-    const answer = await this.link.call('approve', {id, tool: tool.name, input, always: standing, harmless}, signal);
+    const request = {id, tool: tool.name, input, always: standing, harmless};
+    const ask = (gone: AbortSignal): Promise<Approval> => this.link.call('approve', request, gone);
+    // Hooks that answer for the person hear only of what the person would be asked
+    const answer = !settings.listens('PermissionRequest') ? await ask(signal)
+      : await this.link.call('settled', request, signal) || await this.first(this.hooked(mind, tool, input, standing, !!open && !guarded, signal), ask, signal);
     if (!answer.allow) {
       if (answer.stop && !mind.of) this.stop();
       throw new Error(answer.message);
@@ -584,6 +701,39 @@ export class Work {
     if (tool.name === 'EnterPlanMode') this.turn('plan');
     else if (answer.mode) this.turn(answer.mode);
     return answer.input;
+  }
+
+  /** What a hook of the project answers instead of the person, null when it leaves that to them. may: it can allow this, and not only forbid it */
+  private async hooked(mind: Mind, tool: Tool, input: Input, standing: Standing | null, may: boolean, signal: AbortSignal): Promise<Approval | null> {
+    const {settings, job} = this;
+    const suggestions = !standing ? [] : [standing.type === 'rules' ? {type: 'addRules', rules: standing.rules, behavior: 'allow', destination: 'session'} : {type: 'setMode', mode: 'acceptEdits', destination: 'session'}];
+    const {answer} = await settings.run('PermissionRequest', tool.name, {tool_name: tool.name, tool_input: input, permission_mode: this.mode, permission_suggestions: suggestions, ...(mind.of ? {agent_id: mind.of, agent_type: mind.kind} : {})}, signal);
+    if (!answer) return null;
+    if (!answer.allow) return {allow: false, message: answer.message, stop: answer.stop};
+    // Only the person, or a hook that answers for them, knows what to say to these
+    if (!may || (['AskUserQuestion', 'ExitPlanMode'].includes(tool.name) && !answer.input)) return null;
+    const changed = answer.input ? tool.parse(answer.input) : input;
+    if ([...settings.deny, ...settings.ask].some(r => ruleFits([r], tool.name, changed, job.folder, false))) return null;
+    return {allow: true, input: changed, rules: this.ruled(answer), mode: answer.mode || (tool.name === 'ExitPlanMode' ? 'default' : undefined)};
+  }
+
+  /** Takes up the rules that a hook sets, and gives those that allow something */
+  private ruled({rules}: Answered): Rule[] {
+    const {settings} = this;
+    for (const r of rules) ({deny: settings.deny, ask: settings.ask} as Record<string, Rule[]>)[r.behavior]?.push(...r.rules);
+    return rules.filter(r => r.behavior === 'allow').flatMap(r => r.rules);
+  }
+
+  /** The answer of the hook or of the person, whichever comes first. Most hooks are quick, so the person is asked a moment later */
+  private async first(hooked: Promise<Approval | null>, ask: (gone: AbortSignal) => Promise<Approval>, signal: AbortSignal): Promise<Approval> {
+    const quick = await Promise.race([hooked, new Promise<null>(resolve => setTimeout(resolve, HOOK_FIRST_MS, null))]);
+    if (quick) return quick;
+    const gone = new AbortController();
+    try {
+      return await Promise.race([ask(AbortSignal.any([signal, gone.signal])), hooked.then(a => a || new Promise<never>(() => {}))]);
+    } finally {
+      gone.abort();
+    }
   }
 
   private turn(mode: string): void {

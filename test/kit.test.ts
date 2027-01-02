@@ -8,21 +8,10 @@ import {execFileSync} from 'node:child_process';
 import {test} from 'node:test';
 import {refusalOf, markdownOf} from '../src/main/engine/kit/tools/web.ts';
 import {commandsIn, fileFits, folderRule, onlyLooks, ruleFits, ruleForCommand, ruleOf, textOf} from '../src/main/engine/kit/rules.ts';
-import {chats, dir, model, once, project, relay, servers, store, talk} from './chats.ts';
-import {lastText, WINDOWS, type Block, type Say} from './model.ts';
+import {chats, dir, model, once, play, project, put, relay, servers, store, talk, told, use} from './chats.ts';
+import {lastText, WINDOWS, type Block} from './model.ts';
 
-/** One answer after another, and what the model was told before each is in model.requests */
-const play = (...answers: (Block[] | ReturnType<Say>)[]): Say => () => answers.shift() || [{text: 'done'}];
-const use = (tool: string, input: Record<string, unknown>): Block => ({tool, input});
 const edit = (file: string, old_string: string, new_string: string, more = {}): Block => use('Edit', {file_path: file, old_string, new_string, ...more});
-/** What the model was told of its n-th step */
-const told = (n: number): string => lastText(model.requests[n + 1]);
-const put = (folder: string, files: Record<string, string>): void => {
-  for (const [name, text] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(folder, name)), {recursive: true});
-    fs.writeFileSync(path.join(folder, name), text);
-  }
-};
 const sandboxed = {skip: WINDOWS || process.platform !== 'linux' ? 'there is no sandbox here' : false};
 
 test('rules: what a command does, what only looks, and what "do not ask again" allows', () => {

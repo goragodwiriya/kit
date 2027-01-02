@@ -1,7 +1,7 @@
 /** Tools that are about the work itself: ask the person, plan, use a skill, look up tools, send a helper */
 import {z} from 'zod';
 import type {McpServer, ServerTool} from '../mcp.ts';
-import {skillText, type Skill} from '../settings.ts';
+import type {Skill} from '../settings.ts';
 import {define, type Output, type Place, type Tool} from './tool.ts';
 
 export const askTool = (): Tool => define('AskUserQuestion', 'Asks the user up to four questions, each with answers to choose from; the user can also write another answer. Use it when the work depends on something that only the user can decide. Do not ask what you can find out, or what has an obvious answer.', {
@@ -33,16 +33,18 @@ export const planTools = (place: Place): Tool[] => [
   })
 ];
 
-export const skillTool = (skills: Skill[]): Tool => define('Skill', `Opens the instructions of a skill, which say how something is done here. When one of these fits the task, open it before you begin:\n${skills.filter(s => !s.byHand).map(s => `- ${s.name}: ${s.about}`).join('\n')}`, {
+/** open: what the skill says, or what a helper did with it */
+export const skillTool = (skills: Skill[], open: (skill: Skill, words: string, about: {id: string; signal: AbortSignal}) => Promise<string>): Tool => define('Skill', `Opens the instructions of a skill, which say how something is done here. When one of these fits the task, open it before you begin:\n${skills.filter(s => !s.byHand).map(s => `- ${s.name}: ${s.about}`).join('\n')}`, {
   skill: z.string().min(1).describe('Name of the skill'),
   args: z.string().optional().describe('What it should work on')
 }, {
   reads: true,
   permit: () => 'yes',
-  async run({skill: name, args = ''}) {
-    const skill = skills.find(s => s.name === name.replace(/^\//, ''));
-    if (!skill) throw new Error(`There is no skill ${name}. There are ${skills.map(s => s.name).join(', ')}.`);
-    return {content: skillText(skill, args)};
+  async run({skill: name, args = ''}, about) {
+    const mine = skills.filter(s => !s.byHand);
+    const skill = mine.find(s => s.name === name.replace(/^\//, ''));
+    if (!skill) throw new Error(`There is no skill ${name} that you may open. There are ${mine.map(s => s.name).join(', ')}.`);
+    return {content: await open(skill, args, about)};
   }
 });
 

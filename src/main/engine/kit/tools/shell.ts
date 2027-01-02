@@ -3,12 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
-import {spawn, spawnSync, type ChildProcess} from 'node:child_process';
+import {spawn, type ChildProcess} from 'node:child_process';
 import {rgPath} from '@vscode/ripgrep';
 import {z} from 'zod';
 import type {Job} from '../../engine.ts';
 import {within} from '../../projects.ts';
 import {onlyLooks, ruleForCommand} from '../rules.ts';
+import {BASH, kill} from '../shells.ts';
 import {short} from './files.ts';
 import {define, type Place, type Tool} from './tool.ts';
 
@@ -91,13 +92,6 @@ export class Cage {
 
 // ---- Running ----------------------------------------------------------------------
 const running = new Set<ChildProcess>();
-const kill = (child: ChildProcess, signal: NodeJS.Signals): void => {
-  if (child.pid === undefined) return;
-  if (WINDOWS) child.exitCode === null && spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], {windowsHide: true, stdio: 'ignore'});
-  else try {
-    process.kill(-child.pid, signal);
-  } catch {}
-};
 /** For the notes that commands leave for the engine. A command that is stopped may still write one, so they go together */
 let notes = '';
 const notesFolder = (): string => (notes ||= fs.mkdtempSync(path.join(WINDOWS ? os.tmpdir() : '/tmp', 'kit-notes-')));
@@ -161,10 +155,6 @@ const run = (file: string, args: string[], o: {cwd: string; env: Place['env']; m
   // A program that it left running in the background keeps the output open
   child.on('exit', code => setTimeout(() => finish(code), 300));
 });
-
-/** Git for Windows brings a bash; without it there is only PowerShell */
-const bashOfWindows = (): string => [process.env.KIT_BASH, process.env.CLAUDE_CODE_GIT_BASH_PATH, ...['ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA'].map(name => process.env[name] && path.join(process.env[name]!, name === 'LOCALAPPDATA' ? 'Programs' : '', 'Git/bin/bash.exe'))].find(f => f && fs.existsSync(f)) || '';
-const BASH = WINDOWS ? bashOfWindows() : ['/bin/bash', '/usr/bin/bash', '/bin/sh'].find(f => fs.existsSync(f))!;
 
 /** cage: null where there is no sandbox */
 export const shellTools = (place: Place, cage: Cage | null): Tool[] => {

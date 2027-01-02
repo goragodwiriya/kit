@@ -74,6 +74,7 @@ export class KitEngine implements Engine {
     const calls: {[C in Call]: (body: Calls[C][0], gone: AbortSignal) => Promise<Calls[C][1]>} = {
       before: step => host.before(step),
       after: async ({id, result, edited}) => (host.after(id, result, edited), null),
+      settled: ({harmless, ...request}, gone) => host.settled({...request, signal: gone, harmless: async () => harmless}),
       approve: ({harmless, ...request}, gone) => host.approve({...request, signal: gone, harmless: async () => harmless}),
       own: async ({tool: name, input}) => {
         const tool = job.tools.find(t => t.name === name)!;

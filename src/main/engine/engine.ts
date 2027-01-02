@@ -110,6 +110,8 @@ export interface Host {
   before: (step: Step) => Promise<Verdict>;
   /** After every step that ran. edited: it changed a file */
   after: (id: string, result: unknown, edited: boolean) => void;
+  /** What Kit says to a request without asking the person, null when it would ask. approve() does this first as well */
+  settled: (request: Request) => Promise<Approval | null>;
   /** The event of the step has to come first, or the person sees it as that of a subagent */
   approve: (request: Request) => Promise<Approval>;
 }
@@ -142,7 +144,9 @@ export type Event =
   | {type: 'summed'; auto: boolean; before: number; after: number}
   /** short: there is too little to sum up */
   | {type: 'unsummed'; short: boolean; error: string}
-  /** The model could not be asked; the text is for the person */
+  /** The project wants this, and the engine cannot do it: names of hooks and of settings */
+  | {type: 'ignored'; what: string[]}
+  /** The model could not be asked, or a hook ended the answer; the text is for the person */
   | {type: 'trouble'; text: string}
   /** The question is answered, or that failed. When the person said more meanwhile, it goes on */
   | {type: 'answered'; ok: boolean; error: string};

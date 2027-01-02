@@ -13,7 +13,7 @@ import {Relay} from '../src/main/relay.ts';
 import {Store} from '../src/main/store.ts';
 import type {Ask, Mode, News, Part, Reply} from '../src/shared/types.ts';
 import {webSearch} from '../src/main/websearch.ts';
-import {away, fakeModel, KIT, routeTo, temporary, type FakeModel, type Say} from './model.ts';
+import {away, fakeModel, KIT, lastText, routeTo, temporary, type Block, type FakeModel, type Say} from './model.ts';
 
 export let dir: string;
 export let model: FakeModel;
@@ -96,4 +96,15 @@ export const once = (tool: string, input: Record<string, unknown>): Say => {
     used = true;
     return [{tool, input}];
   };
+};
+/** One answer after another, and what the model was told before each is in model.requests */
+export const play = (...answers: (Block[] | ReturnType<Say>)[]): Say => () => answers.shift() || [{text: 'done'}];
+export const use = (tool: string, input: Record<string, unknown>): Block => ({tool, input});
+/** What the model was told of its n-th step */
+export const told = (n: number): string => lastText(model.requests[n + 1]);
+export const put = (folder: string, files: Record<string, string>): void => {
+  for (const [name, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(folder, name)), {recursive: true});
+    fs.writeFileSync(path.join(folder, name), text);
+  }
 };
