@@ -95,7 +95,8 @@ const COMMANDS = /^```!\s*\n([\s\S]*?)\n?^```[ \t]*$|(?<=^|\s)!`([^`\n]+)`/gm;
 
 export const openSkill = ({file}: Skill, words: string, {folder, session}: {folder: string; session: string}): Opened => {
   const {head, body} = withHead(read(file));
-  const places: Record<string, string> = {CLAUDE_SKILL_DIR: path.dirname(file), CLAUDE_PROJECT_DIR: folder, CLAUDE_SESSION_ID: session};
+  const slashes = (where: string): string => (WINDOWS ? where.replaceAll('\\', '/') : where); // bash takes \ for something else
+  const places: Record<string, string> = {CLAUDE_SKILL_DIR: slashes(path.dirname(file)), CLAUDE_PROJECT_DIR: slashes(folder), CLAUDE_SESSION_ID: session};
   const placed = (text: string): string => text.replace(/\$\{(\w+)\}/g, (all, name: string) => places[name] ?? all);
   const list = words.match(/"[^"]*"|'[^']*'|\S+/g)?.map(w => w.replace(/^(["'])(.*)\1$/, '$2')) || [];
   const names = listOf(head.arguments?.replace(/[\s,]+/g, ','));

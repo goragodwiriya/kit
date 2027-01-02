@@ -97,6 +97,7 @@ test('the sandbox holds commands: what they write, read and reach, and it cannot
   const folder = project('cage');
   const outside = path.join(os.homedir(), `.kit-test-${process.pid}`);
   const run = (command: string): Block => use('Bash', {command, description: 'x'});
+  const nap = `30.${process.pid}`; // no other program sleeps as long
   const {asks} = await talk({project: folder, say: play(
     [run('echo in > in.txt; pwd; mkdir -p sub; cd sub')],
     [run('pwd; cd /')],
@@ -105,7 +106,7 @@ test('the sandbox holds commands: what they write, read and reach, and it cannot
     [run(`cat ${path.join(dir, 'home/kit.db')} ${path.join(dir, 'home')}/kit.db-wal`)],
     [run('env | sort; cat /proc/$PPID/environ | tr "\\0" "\\n"')],
     [run('exit 7')],
-    [run('sleep 30 & echo "left $!"')]
+    [run(`sleep ${nap} & echo "left $!"`)]
   )});
   assert.equal(asks.length, 0);
   assert.equal(fs.readFileSync(path.join(folder, 'in.txt'), 'utf8'), 'in\n');
@@ -118,7 +119,7 @@ test('the sandbox holds commands: what they write, read and reach, and it cannot
   assert.ok(!told(5).includes(relay.url) && !/ANTHROPIC|ELECTRON/.test(told(5))); // nothing leads to the model
   assert.match(told(6), /\[Exit code 7\]/);
   assert.match(told(7), /left \d+/);
-  assert.equal(execFileSync('sh', ['-c', 'pgrep -fc "^sleep 30$" || true'], {encoding: 'utf8'}).trim(), '0');
+  assert.equal(execFileSync('sh', ['-c', `pgrep -fc "^sleep ${nap}$" || true`], {encoding: 'utf8'}).trim(), '0');
 
   // A website that is not on the list: asked about once, and from then on it is open for the chat
   const reach = 'curl -s -m 5 -o /dev/null -w "%{http_code} " http://kit-test.invalid/; curl -s -m 5 -o /dev/null -w "%{http_code}" http://kit-test.invalid/';
@@ -150,7 +151,7 @@ test('what the project says: instructions, rules, skills, agents and hooks', asy
       permissions: {deny: ['Read(./private/**)', 'Bash(git tag:*)'], allow: ['mcp__notes__write']},
       hooks: {
         SessionStart: hook('echo "The sprint ends on Friday"'), UserPromptSubmit: hook('grep -q forbidden && { echo "not this word" >&2; exit 2; }; exit 0'),
-        PreToolUse: [{matcher: 'Write', hooks: [{type: 'command', command: `cat >> ${note}; echo "no new files today" >&2; exit 2`}]}],
+        PreToolUse: [{matcher: 'Write', hooks: [{type: 'command', command: `cat >> hooks.log; echo "no new files today" >&2; exit 2`}]}],
         PostToolUse: [{matcher: 'Edit|Read', hooks: [{type: 'command', command: 'echo \'{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"linted"}}\''}]}],
         Stop: hook('grep -q \'"stop_hook_active":true\' && exit 0; echo "run the tests first" >&2; exit 2')
       }

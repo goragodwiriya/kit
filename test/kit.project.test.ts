@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {test} from 'node:test';
-import {dir, model, play, project, put, servers, store, talk, told, use} from './chats.ts';
+import {chats, dir, model, play, project, put, servers, store, talk, told, use} from './chats.ts';
 import {lastText, WINDOWS, type Say} from './model.ts';
 
 const SETTINGS = '.claude/settings.json';
@@ -24,7 +24,6 @@ const judged = (judge: string, ...answers: Parameters<typeof play>): {say: Say; 
     return [{text: judge}];
   }};
 };
-const sandboxed = {skip: WINDOWS || process.platform !== 'linux' ? 'there is no sandbox here' : false};
 
 test('a hook asks a model: no ends the answer, or is told to the model', async () => {
   const folder = project('judge');
@@ -72,13 +71,15 @@ test('which hooks run: by name, by expression and by rule; what they cannot do i
           {matcher: 'Glob', hooks: [{type: 'command', command: process.execPath, args: ['${CLAUDE_PROJECT_DIR}/gone.js']}]},
           {matcher: 'Grep', hooks: [{type: 'http', url: 'http://localhost:9'}]}
         ],
-        PermissionRequest: [log('nobody-is-asked')], Notification: [log('never')], Stop: [command(says({continue: false, stopReason: 'enough for today'}))]
+        PermissionRequest: [log('asked')], Notification: [log('never')], Stop: [command(says({continue: false, stopReason: 'enough for today'}))]
       }
     }),
     '.claude/skills/guarded/SKILL.md': '---\nname: guarded\ndescription: x\nhooks:\n  PreToolUse:\n    - matcher: Bash\n---\nx'
   });
-  const {done, parts} = await talk({project: folder, say: play([write(folder)], [use('Bash', {command: 'echo "$SHOP $COUNT [$LD_PRELOAD]"'}), use('Bash', {command: 'true && git push origin'}), use('Read', {file_path: 'a.txt'}), use('Glob', {pattern: '*.txt'})], [{text: 'done'}])});
-  assert.deepEqual(noted(folder), ['list', 'expression']);
+  const {asks, done, parts} = await talk({project: folder, say: play([write(folder)], [use('Bash', {command: 'echo "$SHOP $COUNT [$LD_PRELOAD]"'}), use('Bash', {command: 'true && git push origin'}), use('Read', {file_path: 'a.txt'}), use('Glob', {pattern: '*.txt'})], [{text: 'done'}])});
+  // Without a sandbox the person is asked about the first command, and only then a hook hears of it
+  assert.equal(asks.length, chats.sandbox ? 0 : 1);
+  assert.deepEqual(noted(folder).sort(), [...asks.map(() => 'asked'), 'expression', 'list']); // they run side by side
   assert.match(told(1), /pens 3 \[\][\s\S]*no pushing[\s\S]*Cannot find module[\s\S]*n\.txt/);
   assert.equal(done.message!.error, 'enough for today');
   const note = parts.find(p => p.type === 'note')!.text!;
@@ -194,18 +195,18 @@ test('files that the person names come with the question', async () => {
   assert.doesNotMatch(lastText(model.requests[0]), /three/);
 });
 
-test('commands in a skill: what they print stands in it', sandboxed, async () => {
+test('commands in a skill: what they print stands in it', async () => {
   const folder = project('printed');
   const skill = (name: string, body: string, head = ''): Record<string, string> => ({[`.claude/skills/${name}/SKILL.md`]: `---\nname: ${name}\ndescription: about ${name}\n${head}---\n${body}`});
   put(folder, {
-    ...skill('state', 'Now: !`echo "n=$((40+2))"` KEY=!`echo no` and $0 of $1, not \\$1.00\n```!\necho first\ncat "${CLAUDE_SKILL_DIR}/more.txt"\n```\nNone: !`grep nothing a.txt` End.'),
+    ...skill('state', 'Now: !`echo "n=$((40+2))"` KEY=!`echo no` and $0 of $1, not \\$1.00\n```!\necho first\ncat ${CLAUDE_SKILL_DIR}/more.txt\n```\nNone: !`grep nothing a.txt` End.'),
     '.claude/skills/state/more.txt': 'from-its-folder', ...skill('named', 'Fix $issue on $branch.', 'arguments: [issue, branch]\n'), ...skill('bad', 'x !`echo oh; exit 3` y'), ...skill('wipe', 'x !`rm -rf src` y'), 'src/a.js': 'x'
   });
   const {parts} = await talk({project: folder, text: '/state "red pens" \'!`echo sneaky`\'', say: play([{text: 'Half an ans'}, {lost: true}], [use('Skill', {skill: 'named', args: '12 main'}), use('Skill', {skill: 'bad'})])});
   const text = lastText(model.requests[0]);
   assert.match(text, /Now: n=42 KEY=!`echo no` and red pens of !`echo sneaky`, not \$1\.00\nfirst\nfrom-its-folder\nNone: {2}End\./);
   assert.doesNotMatch(text, /Given with it/);
-  assert.deepEqual(parts.map(p => p.command).filter(Boolean).slice(0, 3), ['echo "n=$((40+2))"', `echo first\ncat "${folder}/.claude/skills/state/more.txt"`, 'grep nothing a.txt']);
+  assert.deepEqual(parts.map(p => p.command).filter(Boolean).slice(0, 3), ['echo "n=$((40+2))"', `echo first\ncat ${folder.replaceAll('\\', '/')}/.claude/skills/state/more.txt`, 'grep nothing a.txt']);
   assert.match(told(1), /Fix 12 on main\.[\s\S]*was not opened[\s\S]*oh\n\[Exit code 3\]/);
 
   const wipe = await talk({project: folder, text: '/wipe', reply: () => ({allow: false}), say: play()}); // the person is asked as always
@@ -233,10 +234,26 @@ test('what a skill lends and takes away holds until the next question', async ()
   assert.ok(has(folder, 'n.txt') && fs.readFileSync(path.join(folder, 'a.txt'), 'utf8').startsWith('three'));
   assert.match(told(0), /no skill hand that you may open/);
   assert.match(told(1), /does not allow WebFetch/);
-  assert.ok(!has(folder, SETTINGS) && !fs.existsSync(other) && !has(folder, 'out'));
+  assert.deepEqual([has(folder, SETTINGS), fs.existsSync(other), has(folder, 'out')], [false, false, false]);
   assert.equal(asks.length, 3);
   const next = await talk({chat, project: folder, mode: 'default', reply: no, text: 'more', say: play([write(folder, 'm.txt')])});
   assert.equal(next.asks.length, 1);
+});
+
+test('without a sandbox a skill lends single commands, but not all of them', async () => {
+  const folder = project('loose', 'default');
+  const skill = (name: string, tools: string): Record<string, string> => ({[`.claude/skills/${name}/SKILL.md`]: `---\nname: ${name}\ndescription: x\nallowed-tools: ${tools}\n---\nx`});
+  put(folder, {...skill('all', 'Bash, PowerShell'), ...skill('one', 'Bash(touch in*)')});
+  const was = chats.sandbox;
+  Object.assign(chats, {sandbox: false});
+  try {
+    const run = (text: string, ...files: string[]) => talk({project: folder, mode: 'default', text, reply: () => ({allow: false}), say: play(files.map(f => use('Bash', {command: `touch ${f}`})))});
+    assert.equal((await run('/all', 'out')).asks.length, 1);
+    assert.equal((await run('/one', 'inside', 'out')).asks.length, 1);
+    assert.deepEqual([has(folder, 'inside'), has(folder, 'out')], [true, false]);
+  } finally {
+    Object.assign(chats, {sandbox: was});
+  }
 });
 
 test('a skill that a helper does: it sees nothing of the chat, and only its answer comes back', async () => {

@@ -677,12 +677,13 @@ export class Work {
     if (fits(mind.barred, false)) throw new Error(`The skill that you use does not allow ${tool.name}. Do not work around that.`);
     let may: May = tool.permit?.(input) ?? 'ask';
     if (typeof may === 'object') throw new Error(may.no);
-    const shell = ['Bash', 'PowerShell'].includes(tool.name);
-    // A command outside of the sandbox could change something while the person waits for a plan
-    const open = !shell || this.mode !== 'plan' || (this.cage && !input.dangerouslyDisableSandbox);
+    // A command that no sandbox holds: it is let out, or there is none on this computer
+    const loose = tool.name === 'PowerShell' || (tool.name === 'Bash' && (!this.cage || !!input.dangerouslyDisableSandbox));
+    // It could change something while the person waits for a plan
+    const open = !loose || this.mode !== 'plan';
     const always = tool.always?.(input) || null;
     // A skill that may use a whole tool does not mean work outside of the sandbox or the project, and no files that decide what runs here
-    const lent = mind.lent.filter(r => r.ruleContent || !(input.dangerouslyDisableSandbox || (EDITS.includes(tool.name) && !always)));
+    const lent = mind.lent.filter(r => r.ruleContent || !(loose || (EDITS.includes(tool.name) && !always)));
     if (forced === 'ask' || fits(settings.ask, false)) may = 'ask';
     else if (open && (forced === 'allow' || fits([...this.rules, ...settings.allow, ...lent], true))) may = 'yes';
     if (may === 'yes') return input;
@@ -692,7 +693,7 @@ export class Work {
     const ask = (gone: AbortSignal): Promise<Approval> => this.link.call('approve', request, gone);
     // Hooks that answer for the person hear only of what the person would be asked
     const answer = !settings.listens('PermissionRequest') ? await ask(signal)
-      : await this.link.call('settled', request, signal) || await this.first(this.hooked(mind, tool, input, standing, !!open && !guarded, signal), ask, signal);
+      : await this.link.call('settled', request, signal) || await this.first(this.hooked(mind, tool, input, standing, open && !guarded, signal), ask, signal);
     if (!answer.allow) {
       if (answer.stop && !mind.of) this.stop();
       throw new Error(answer.message);
