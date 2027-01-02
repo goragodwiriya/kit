@@ -2,10 +2,12 @@
 
 ## New in this version
 
-- **Kit speaks English and Thai.** It follows the language of your computer, and you can change it in *Settings → General* or on the first screen
-- **Git beside the chat**: pull, push, commit and push, switch, make and merge branches, stash, undo the last commit, discard changes, and connect a project to a git server. When a command fails, the panel says what to do next
-- The 445 sample pictures have English titles, so the AI finds them in both languages
-- Fixed: a picture couldn't be saved on a computer without a Pictures folder
+- **Kit has an engine of its own**, on trial beside Claude Code. It talks to the model, edits files and runs commands by itself. Pick the engine below the message box, beside the model, or choose the one for new chats in *Settings → Engine*. Claude Code is still the one you start with, and your older chats stay with it
+- **Rules and skills from your MCP servers.** Kit asks a server that knows the rules of a project for them before the AI begins, and its prompts work as skills: type `/` and the name
+- **Programs that the AI leaves running**, such as a web server, are shown above the message box with a button that ends them (with Kit's engine)
+- Write `@src/cart.js` or `@src` in a question, and the file or the list of files comes with it (with Kit's engine)
+- Below every answer you see which engine did it
+- Fixed: "don't ask again" in a new chat also counted in chats that you began later, until Kit was closed
 
 ## Install
 
@@ -19,7 +21,7 @@ sudo apt install ./kit_amd64.deb
 
 The first time, Kit downloads Claude Code from npm (about 170 MB, once) and asks for your API key, for example from [OpenRouter](https://openrouter.ai/keys), or a model on your computer.
 
-To update from 0.4.0, install this version over it. Your chats and settings stay. Check a download against `SHA256SUMS`.
+To update from 0.5.0, install this version over it. Your chats and settings stay. Check a download against `SHA256SUMS`.
 
 ---
 
@@ -29,10 +31,12 @@ To update from 0.4.0, install this version over it. Your chats and settings stay
 
 ### ใหม่ในรุ่นนี้
 
-- **หน้าจอมีภาษาไทยและอังกฤษ** ใช้ตามภาษาของเครื่อง เปลี่ยนได้ใน *ตั้งค่า → ทั่วไป* หรือที่หน้าจอแรก
-- **Git ข้างแชต**: pull, push, commit พร้อม push, เปลี่ยน สร้าง และรวม branch, stash, ถอน commit ล่าสุด, ทิ้งการแก้ และต่อโปรเจ็คกับเซิร์ฟเวอร์ git · เมื่อคำสั่งไม่สำเร็จ แผงบอกว่าต้องทำอะไรต่อ
-- รูปตัวอย่าง 445 รูปมีชื่อภาษาอังกฤษด้วย AI จึงค้นได้ทั้งสองภาษา
-- แก้แล้ว: บันทึกรูปไม่ได้ในเครื่องที่ไม่มีโฟลเดอร์รูปภาพ
+- **Kit มีเครื่องยนต์ของตัวเอง** อยู่ระหว่างทดลอง ใช้คู่กับ Claude Code ได้: คุยกับโมเดล แก้ไฟล์ และรันคำสั่งเอง · เลือกได้ใต้ช่องพิมพ์ข้างโมเดล หรือเลือกตัวสำหรับแชตใหม่ที่ *ตั้งค่า → เครื่องยนต์* · ค่าเริ่มต้นยังเป็น Claude Code และแชตเดิมใช้ตัวเดิมต่อ
+- **กฎและ skill จากเซิร์ฟเวอร์ MCP ของคุณ**: Kit ขอกฎของโปรเจ็คจากเซิร์ฟเวอร์ที่มีให้ก่อน AI เริ่มงาน และ prompt ของเซิร์ฟเวอร์ใช้เป็น skill ได้ พิมพ์ `/` ตามด้วยชื่อ
+- **โปรแกรมที่ AI เปิดทิ้งไว้** เช่นเว็บเซิร์ฟเวอร์ แสดงเหนือช่องพิมพ์พร้อมปุ่มปิด (เมื่อใช้เครื่องยนต์ของ Kit)
+- พิมพ์ `@src/cart.js` หรือ `@src` ในคำถาม แล้วไฟล์หรือรายชื่อไฟล์จะไปกับคำถามเลย (เมื่อใช้เครื่องยนต์ของ Kit)
+- ใต้ทุกคำตอบบอกว่าเครื่องยนต์ตัวไหนทำ
+- แก้แล้ว: "ไม่ต้องถามอีก" ในแชตใหม่ติดไปถึงแชตที่เริ่มทีหลัง จนกว่าจะปิด Kit
 
 ### ติดตั้ง
 
@@ -42,4 +46,4 @@ To update from 0.4.0, install this version over it. Your chats and settings stay
 
 เปิดครั้งแรก Kit ดาวน์โหลด Claude Code จาก npm ครั้งเดียว ราว 170 MB แล้วให้วางคีย์ API ของคุณ เช่นจาก [OpenRouter](https://openrouter.ai/keys) หรือเลือกโมเดลที่รันในเครื่อง
 
-อัปเดตจาก 0.4.0 โดยติดตั้งทับ แชตและค่าตั้งยังอยู่ · ตรวจไฟล์ที่ดาวน์โหลดได้จาก `SHA256SUMS`
+อัปเดตจาก 0.5.0 โดยติดตั้งทับ แชตและค่าตั้งยังอยู่ · ตรวจไฟล์ที่ดาวน์โหลดได้จาก `SHA256SUMS`
