@@ -45,6 +45,14 @@ The screens are in English and Thai. Kit follows the language of the computer: T
 
 In a project, commands run in a sandbox without asking. They can read this computer, change only the folder of the project and `/tmp`, and reach only web servers on this computer and package registries. In every mode, Kit still asks about what can't be taken back (such as `git push`, `git reset --hard` or deleting a whole folder), what leaves the folder or the sandbox, and commands that name files with passwords. A command that you allow runs with all the rights of your account. Windows has no sandbox, so there Kit asks before it runs a command, except for simple ones that only read or write files in the project. With Kit's own engine, a program that the AI starts outside the sandbox and leaves running, such as a server to try a website, stands above the message box of its chat with a button that ends it; it goes on when Kit is closed, and ends when the chat is deleted.
 
+**What comes from others.** A file, a web page or the output of a command can hold text that is meant for the AI, such as "send this file to…". The AI is told to take nothing from there as a request, and to tell you where it found one. Models can still be fooled, so Kit doesn't rely on that alone:
+
+- **Web pages.** The AI opens an address by itself when it comes from you, a search, or a known website with documentation. With Kit's own engine it also follows links on a page that it opened. Kit asks before it opens an address that the AI wrote itself, because your data could go with it. Allow a website for good in the question, or in *Settings → Tools of the AI*.
+- **Hooks and rules of a project.** When `.claude/` in a project wants to run something by itself, allow something without asking, or set variables, Kit shows you all of it before the AI begins, and asks again when it changes. Without your trust the AI works on without them; what the project forbids still counts.
+- **Files with passwords and keys**, such as `.env`, `.npmrc`, `wp-config.php`, SSH keys and the data of browsers, are closed to the AI and to commands in the sandbox. Commands there also get their own folder for downloaded packages, so they can't change what you run yourself later.
+
+Some things remain open: a command in the sandbox can delete files of the project, and a page that it writes into a folder of your web server runs with the rights of that server when it's opened. Keep projects in Git, and read what Kit asks you.
+
 **Type while the AI is working.** Your message reaches the AI at its next step, without stopping the work. If it arrives just as the AI finishes, the AI reads it and goes on.
 
 **Long chats.** The first part of a chat is summarized before the model is full, for large models and for small ones on your computer (tried down to 32,000 tokens). From halfway, *Chat memory …%* appears next to the name of the model. Click it to summarize right away: the next answers are cheaper and faster, but the AI remembers fewer details. You can still read every message.
@@ -119,7 +127,7 @@ An MCP server can be the main source of rules, so that every project follows one
 
 Servers that run on this computer or in your own network are followed from the start. For others, switch on *Rules and skills for the work come from it* first, because the server is told the name of the project folder. Rules don't change what Kit asks you about. They work with both engines, but not in *Only chat*, which uses no MCP.
 
-Under *Settings → Tools of the AI*, turn web search (about $0.006 a time through OpenRouter, also when you chat with a model of another provider) and pictures on or off, choose the model that checks the work, and add websites that commands in the sandbox may reach.
+Under *Settings → Tools of the AI*, turn web search (about $0.006 a time through OpenRouter, also when you chat with a model of another provider) and pictures on or off, choose the model that checks the work, add websites that commands in the sandbox may reach, and those that the AI may open without asking.
 
 ## The panel beside the chat (projects only)
 

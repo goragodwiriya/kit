@@ -160,6 +160,8 @@ const instructionsIn = (folder: string, file: string, seen: Set<string>, closed:
   return [...text ? [{file, text}] : [], ...named.flatMap(p => instructionsIn(folder, p, seen, closed, deep + 1))];
 };
 const NAMES = ['CLAUDE.md', '.claude/CLAUDE.md'];
+/** Folders with the work of others. What is in there tells nobody how to work on this project */
+export const FOREIGN = ['node_modules', 'bower_components', 'jspm_packages', 'vendor', 'third_party', 'site-packages', 'venv', '.venv', 'Pods', '.git'];
 const show = (list: {file: string; text: string}[]): string => list.map(({file, text}) => `From ${file}:\n${text.length > MAX_TOLD ? text.slice(0, MAX_TOLD) + '\n[…]' : text}`).join('\n\n');
 
 /** Files in .claude/rules: for all of the project, or only for files that they name */
@@ -190,6 +192,7 @@ export const instructionsNear = (folder: string, file: string, told: string[], c
   if (inside.startsWith('..') || path.isAbsolute(inside)) return {text: '', told};
   let at = folder;
   for (const part of inside.split(path.sep).filter(Boolean)) {
+    if (FOREIGN.includes(part)) break;
     at = path.join(at, part);
     for (const name of NAMES) {
       const found = path.join(at, name);
@@ -312,12 +315,13 @@ export class Settings {
   private readonly about: Record<string, unknown>;
   private readonly judge: Judge;
 
-  /** project: whether the settings of the folder count at all; about: told to every hook */
-  constructor(folder: string, project: boolean, env: Record<string, string | undefined>, about: Record<string, unknown>, judge: Judge) {
+  /** project: whether the settings of the folder count at all; trusted: also what they run and allow; about: told to every hook */
+  constructor(folder: string, {project, trusted}: {project: boolean; trusted: boolean}, env: Record<string, string | undefined>, about: Record<string, unknown>, judge: Judge) {
     let all: {permissions?: Record<string, unknown>; hooks?: Record<string, Hook[]>; disableAllHooks?: boolean; env?: Record<string, unknown>; disableSkillShellExecution?: boolean} = {};
     try {
       if (project) all = JSON.parse(read(path.join(folder, '.claude/settings.json')) || '{}');
     } catch {} // as if it were not there
+    if (!trusted) all = {disableSkillShellExecution: all.disableSkillShellExecution, permissions: {deny: all.permissions?.deny, ask: all.permissions?.ask}};
     const rules = (name: string): Rule[] => (Array.isArray(all.permissions?.[name]) ? all.permissions[name] as unknown[] : []).filter(r => typeof r === 'string').map(ruleOf);
     this.allow = rules('allow');
     this.ask = rules('ask');

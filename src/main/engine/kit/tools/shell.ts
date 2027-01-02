@@ -48,11 +48,11 @@ export class Cage {
   }
 
   private config(edits: boolean) {
-    const {hosts, write, closed} = this.rules;
+    const {hosts, write, closed, keep} = this.rules;
     return {
       network: {allowedDomains: hosts, deniedDomains: []},
       // What is in .claude runs outside of the sandbox, or says what may: a command must not write itself out of it
-      filesystem: {denyRead: closed, allowRead: [], allowWrite: [...(edits ? [this.folder] : []), ...write], denyWrite: [edits ? path.join(this.folder, '.claude') : this.folder]},
+      filesystem: {denyRead: closed, allowRead: [], allowWrite: [...(edits ? [this.folder] : []), ...write], denyWrite: edits ? [path.join(this.folder, '.claude'), ...keep] : [this.folder]},
       ripgrep: {command: rgPath} // it looks for more files of this kind in the folder
     };
   }
@@ -84,6 +84,11 @@ export class Cage {
   async wrap(command: string, edits: boolean, signal: AbortSignal): Promise<string> {
     const manager = await this.start();
     return manager.wrapWithSandbox(command, '/bin/bash', this.config(edits), signal, {commandId: randomBytes(18).toString('base64url'), commandText: command.slice(0, 200)});
+  }
+
+  /** Only for what runs in it */
+  get env(): Record<string, string> {
+    return this.rules.env;
   }
 
   async tidy(): Promise<void> {
@@ -165,6 +170,18 @@ const run = (begin: (options: SpawnOptions) => ChildProcess, o: {cwd: string; en
   child.on('exit', code => setTimeout(() => finish(code), 300));
 });
 
+/** Runs something of Kit itself that only looks, in the sandbox where there is one. Gives what it prints, '' when it fails */
+export const looked = async (line: string, cage: Cage | null, {folder: cwd, env}: Pick<Place, 'folder' | 'env'>, signal: AbortSignal): Promise<string> => {
+  try {
+    const held = cage ? await cage.wrap(line, false, signal) : line;
+    return (await run(options => startBash(held, options), {cwd, env, ms: 5000, signal, waits: () => false, into: ''})).out;
+  } catch {
+    return '';
+  } finally {
+    await cage?.tidy().catch(() => {});
+  }
+};
+
 /** cage: null where there is no sandbox */
 export const shellTools = (place: Place, cage: Cage | null): Tool[] => {
   const perform = async (tool: 'Bash' | 'PowerShell', {command, timeout, dangerouslyDisableSandbox: outside}: {command: string; timeout?: number; dangerouslyDisableSandbox?: boolean}, signal: AbortSignal) => {
@@ -178,7 +195,7 @@ export const shellTools = (place: Place, cage: Cage | null): Tool[] => {
     let shell: ChildProcess;
     const into = tool === 'Bash' && !inside && BEHIND.test(command) ? outputFile() : '';
     try {
-      const o = {cwd, env: place.env, ms, signal, waits: () => !!cage?.waits, into};
+      const o = {cwd, env: inside ? {...place.env, ...inside.env} : place.env, ms, signal, waits: () => !!cage?.waits, into};
       if (tool === 'PowerShell') {
         const note = `'${left.replaceAll("'", "''")}'`;
         // What it starts for itself goes on without it

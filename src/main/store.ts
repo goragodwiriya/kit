@@ -50,6 +50,7 @@ export const DEFAULTS: Settings = {
   engine: 'claude',
   reviewer: '',
   hosts: [],
+  sites: [],
   limit: 0,
   backup: '',
   mcpOff: [],

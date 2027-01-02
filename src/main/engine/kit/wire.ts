@@ -20,7 +20,7 @@ type WireRequest = Omit<Request, 'signal' | 'harmless'> & {harmless: boolean};
 /** What the engine asks Kit, and what it gets */
 export interface Calls {
   before: [Step, Verdict];
-  after: [{id: string; result: unknown; edited: boolean}, null];
+  after: [{id: string; result: unknown; edited: boolean; links?: string[]}, null];
   settled: [WireRequest, Approval | null];
   approve: [WireRequest, Approval];
   own: [{tool: string; input: unknown}, {content: Content[]; isError?: boolean}];

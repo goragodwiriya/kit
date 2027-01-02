@@ -73,7 +73,7 @@ export const mayRead = (place: Place, file: string): May => {
 
 /** Files that decide what programs do here: a change of them is asked about in every mode */
 const SENSITIVE = /(^|[\\/])(\.git|\.claude|\.vscode|\.idea|\.husky)[\\/]|(^|[\\/])(\.gitconfig|\.gitmodules|\.mcp\.json|\.(bash|zsh)(rc|_profile|env)|\.profile|\.npmrc)$/i;
-const isSensitive = (place: Place, file: string): boolean => SENSITIVE.test(path.relative(resolve(place.folder), resolve(file)));
+const isSensitive = (place: Place, file: string): boolean => SENSITIVE.test(path.relative(resolve(place.folder), resolve(file))) || place.scripts.some(s => resolve(s) === resolve(file));
 
 const mayEdit = (place: Place, file: string): May => {
   if (shut(place, file)) return CLOSED;

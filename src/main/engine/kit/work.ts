@@ -12,13 +12,13 @@ import {sweep} from '../sandbox.ts';
 import {startServers, type McpServer} from './mcp.ts';
 import {mentioned} from './mentions.ts';
 import {ask, guessTokens, Refusal, type Answer, type Block, type Ears, type ToolText} from './model.ts';
-import {CALL_HINT, CUT_HINT, HELPERS, JUDGE_PROMPT, MODE_NOTES, PAGE_PROMPT, SILENT_HINT, SUMMARY_PROMPT, summaryText, WORK_PROMPT, WRITTEN_CALL} from './prompts.ts';
+import {ABOUT_DATA, CALL_HINT, CUT_HINT, HELPERS, JUDGE_PROMPT, MODE_NOTES, PAGE_PROMPT, SILENT_HINT, SUMMARY_PROMPT, summaryText, WORK_PROMPT, WRITTEN_CALL} from './prompts.ts';
 import {closedTo, commandsIn, ruleFits, ruleOf, textOf} from './rules.ts';
 import {Keeper, Session, spoken, Talk, type Entry} from './session.ts';
 import {agentsOf, instructionsFor, openSkill, Settings, skillsOf, type Agent, type Answered, type Skill} from './settings.ts';
 import {filesTools, plainOf, short, textBlocks} from './tools/files.ts';
 import {searchTools} from './tools/search.ts';
-import {Cage, OUTPUTS, shellTools} from './tools/shell.ts';
+import {Cage, looked, OUTPUTS, shellTools} from './tools/shell.ts';
 import {agentTool, askTool, planTools, searchTool, serverTool, skillTool} from './tools/talk.ts';
 import type {May, Output, Place, Tool} from './tools/tool.ts';
 import {webTools} from './tools/web.ts';
@@ -149,7 +149,7 @@ export class Work {
     this.session = new Session(job.home, job.session, job.at || job.leaf);
     this.closed = closedTo(job.closed);
     const own = [path.join(job.folder, '.claude')];
-    this.settings = new Settings(job.folder, job.project, job.env, {session_id: this.session.id, cwd: job.folder, transcript_path: path.join(this.session.folder, 'chat.jsonl')}, async (question, model, signal) => {
+    this.settings = new Settings(job.folder, job, job.env, {session_id: this.session.id, cwd: job.folder, transcript_path: path.join(this.session.folder, 'chat.jsonl')}, async (question, model, signal) => {
       const {content} = await ask({...job.relay, model: model.includes('/') ? model : job.model, system: JUDGE_PROMPT, tools: [], longest: 4000, signal, messages: [{role: 'user', content: [{type: 'text', text: question}]}]}, DEAF);
       return wordsOf(content);
     });
@@ -234,7 +234,7 @@ export class Work {
     const day = new Date().toDateString();
     const fresh = !session.entries.length;
     if (job.project) {
-      if (fresh) about.push(this.git());
+      if (fresh) about.push(await this.git(signal));
       // Hooks often say the same every time, and the chat still has it
       if (!session.entries.some(e => e.content.some(b => b.text?.includes(this.opening)))) about.push(this.opening);
       const {text} = blocks.at(-1)!;
@@ -279,10 +279,11 @@ export class Work {
   private async open(mind: Mind, skill: Skill, words: string, about: {id: string; signal: AbortSignal}): Promise<string> {
     const {pieces, lends, bars, helper, model} = openSkill(skill, words, {folder: this.job.folder, session: this.session.id});
     const forks = helper !== null && !mind.of; // a helper sends no others
-    const holds = {lent: [...mind.lent, ...lends], barred: [...mind.barred, ...bars]};
+    const lent = this.job.trusted ? lends : [];
+    const holds = {lent: [...mind.lent, ...lent], barred: [...mind.barred, ...bars]};
     let text = '';
     for (const {text: piece, command} of pieces) text += command ? await this.printed({...mind, ...holds}, piece, about.signal) : piece;
-    if (forks) return this.send(/^plan$/i.test(helper) ? 'explore' : helper, text, about, {lent: lends, barred: bars, model});
+    if (forks) return this.send(/^plan$/i.test(helper) ? 'explore' : helper, text, about, {lent, barred: bars, model});
     Object.assign(mind, holds);
     return text;
   }
@@ -326,12 +327,15 @@ export class Work {
     return {type: 'image', source: {type: 'base64', media_type: smaller ? (smaller.startsWith('/9j/') ? 'image/jpeg' : 'image/png') : type, data: smaller || data}};
   }
 
-  private git(): string {
-    const git = (...args: string[]): string => spawnSync('git', args, {cwd: this.job.folder, env: this.job.env as NodeJS.ProcessEnv, encoding: 'utf8', timeout: 5000, windowsHide: true}).stdout?.trimEnd() || '';
-    const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
-    if (!branch) return fs.existsSync(path.join(this.job.folder, '.git')) ? '' : 'The project is not under version control.';
-    const status = git('status', '--short').split('\n').filter(Boolean);
-    return `Git when the chat began: branch ${branch}${status.length ? `, not committed:\n${status.slice(0, 40).join('\n')}${status.length > 40 ? `\n… and ${status.length - 40} more` : ''}` : ', nothing to commit'}\nLatest commits:\n${git('log', '--oneline', '-5')}`;
+  /** The settings of a repository name programs that git starts, so it looks at it in the sandbox where there is one */
+  private async git(signal: AbortSignal): Promise<string> {
+    const {job, cage} = this;
+    const asks = [['rev-parse', '--abbrev-ref', 'HEAD'], ['status', '--short', '--ignore-submodules=dirty'], ['log', '--oneline', '-5']].map(args => ['-c', 'core.fsmonitor=false', ...args]);
+    const [branch, state, log] = cage ? (await looked(asks.map(args => `git ${args.join(' ')} 2>/dev/null`).join('; printf "\\0"; '), cage, job, signal)).split('\0')
+      : asks.map(args => spawnSync('git', args, {cwd: job.folder, env: job.env as NodeJS.ProcessEnv, encoding: 'utf8', timeout: 5000, windowsHide: true}).stdout || '');
+    if (!branch?.trim()) return fs.existsSync(path.join(job.folder, '.git')) ? '' : 'The project is not under version control.';
+    const status = (state || '').split('\n').filter(Boolean);
+    return `Git when the chat began: branch ${branch.trim()}${status.length ? `, not committed:\n${status.slice(0, 40).join('\n')}${status.length > 40 ? `\n… and ${status.length - 40} more` : ''}` : ', nothing to commit'}\nLatest commits:\n${(log || '').trimEnd()}`;
   }
 
   // ---- Who thinks --------------------------------------------------------------
@@ -362,7 +366,7 @@ export class Work {
   private placeFor(talk: Talk): Place {
     const {job} = this;
     return {
-      folder: job.folder, project: job.project, session: talk, keeper: this.keeper, mode: () => this.mode, closed: this.closed, env: this.settings.env,
+      folder: job.folder, project: job.project, session: talk, keeper: this.keeper, mode: () => this.mode, closed: this.closed, scripts: job.scripts, env: this.settings.env,
       reads: job.reads && [...job.reads, OUTPUTS], shrink: data => this.link.call('shrink', data), left: left => this.link.tell({type: 'left', left})
     };
   }
@@ -407,7 +411,7 @@ export class Work {
     const fits = ({name: tool}: Tool): boolean => !ONLY_CHAT.includes(tool) && (!agent.tools || names(agent.tools, tool)) && !names(agent.without, tool);
     const own = [...this.toolsFor(this.placeFor(talk)), ...this.skillsFor(() => mind)];
     const mind: Mind = {
-      talk, model, window: model === this.job.model ? this.job.window : Math.min(this.job.window, 128000), system: this.system(agent.prompt, false), of: id, hint: '',
+      talk, model, window: model === this.job.model ? this.job.window : Math.min(this.job.window, 128000), system: this.system(`${agent.prompt}\n\n${ABOUT_DATA}`, false), of: id, hint: '',
       kind: KNOWN_AS[agent.name] || agent.name, lent: skill.lent, barred: skill.barred, ends: null,
       tools: () => [...own, ...this.main.tools().filter(t => t.name.startsWith('mcp__') || t.name === 'ToolSearch')].filter(fits) // with those that it has looked up
     };
@@ -655,11 +659,11 @@ export class Work {
       if (after.ends !== null) mind.ends = mind.ends || after.ends;
       const said = [hook.text, after.blocks, after.ends, after.text].filter(Boolean).join('\n');
       if (said) output = {...output, content: [...textBlocks(output.content), {type: 'text', text: `A hook of the project says: ${said}`}]};
-      void this.link.call('after', {id, result: output.content, edited: !output.failed && EDITS.includes(tool.name)});
+      void this.link.call('after', {id, result: output.content, edited: !output.failed && EDITS.includes(tool.name), links: output.links});
     } catch (e) {
       output = {content: (e as Error).message || String(e), failed: true};
     }
-    const content = await Promise.all(textBlocks(output.content).map(async b => (b.type === 'text' ? {...b, text: short(b.text || '', MAX_RESULT)} : b.type === 'image' && call.name !== 'Read' ? this.picture(b.source!.media_type, b.source!.data) : b)));
+    const content = await Promise.all(textBlocks(output.content).map(async b => (b.type === 'text' ? {...b, text: short(call.name === 'Read' ? b.text || '' : withoutHidden(b.text || ''), MAX_RESULT)} : b.type === 'image' && call.name !== 'Read' ? this.picture(b.source!.media_type, b.source!.data) : b)));
     if (!mind.of) {
       this.link.tell({type: 'result', id, result: {
         failed: !!output.failed, output: plainOf(content), pictures: content.flatMap(b => b.source?.data || []),
@@ -684,8 +688,10 @@ export class Work {
     const always = tool.always?.(input) || null;
     // A skill that may use a whole tool does not mean work outside of the sandbox or the project, and no files that decide what runs here
     const lent = mind.lent.filter(r => r.ruleContent || !(loose || (EDITS.includes(tool.name) && !always)));
+    // A project that allows every command means those in the sandbox, where there is one
+    const allow = settings.allow.filter(r => !loose || !this.cage || /[^*:\s]/.test(r.ruleContent || ''));
     if (forced === 'ask' || fits(settings.ask, false)) may = 'ask';
-    else if (open && (forced === 'allow' || fits([...this.rules, ...settings.allow, ...lent], true))) may = 'yes';
+    else if (open && (forced === 'allow' || fits([...this.rules, ...allow, ...lent], true))) may = 'yes';
     if (may === 'yes') return input;
     const standing: Standing | null = !always || forced === 'ask' ? null : always === 'edits' ? {type: 'edits', show: []} : {type: 'rules', rules: always, show: always.map(textOf)};
     const harmless = tool.reads && tool.name.startsWith('mcp__');
@@ -753,5 +759,8 @@ export class Work {
     return answer.allow;
   }
 }
+
+/** Letters that no person sees: a page can write to the AI with them */
+const withoutHidden = (text: string): string => text.replace(/[\u202A-\u202E\u2066-\u2069\u{E0000}-\u{E007F}]/gu, '');
 
 const DEAF: Ears = {begins: () => {}, more: () => {}, ends: () => {}, again: () => {}};

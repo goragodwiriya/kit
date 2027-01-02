@@ -243,7 +243,7 @@ const paint = (): void => {
 const folderNotes = (folder: FolderLook, isNew: boolean): string[] => [
   folder.uploads ? tr('ถ้าเปิดโปรเจ็คนี้ใน VS Code อยู่ ไฟล์ที่ AI แก้จะถูกอัปโหลดขึ้นเซิร์ฟเวอร์จริงเองทันที', 'If this project is open in VS Code, the files that the AI edits go to the live server at once') : '',
   isNew && folder.exists && !folder.git ? tr('โฟลเดอร์นี้ไม่ได้ใช้ git สิ่งที่คำสั่งแก้หรือลบจะเรียกคืนไม่ได้', 'This folder does not use git: what commands change or delete cannot be brought back') : '',
-  isNew && folder.settings ? tr('โฟลเดอร์นี้มีค่าตั้งของ Claude Code เอง (.claude/settings.json) ซึ่งอนุญาตให้รันคำสั่งโดยไม่ถามได้ ใช้เฉพาะเมื่อไว้ใจที่มา', 'This folder has its own Claude Code settings (.claude/settings.json), which can allow commands without asking. Use it only if you trust where it comes from') : ''
+  isNew && folder.settings ? tr('โฟลเดอร์นี้มีค่าตั้งของ Claude Code เอง (.claude/settings.json) ถ้ามี hook หรือกฎที่อนุญาตเอง Kit จะให้คุณดูก่อนใช้', 'This folder has its own Claude Code settings (.claude/settings.json). When they have hooks or rules that allow something, Kit shows them to you before it uses them') : ''
 ].filter(Boolean);
 /** While the AI works, what is written goes to it too */
 const drawSend = (): void => {
@@ -470,6 +470,8 @@ kit.listen((news: News) => {
     state.left = news.left;
     drawLeft();
     drawList();
+  } else if (news.type === 'settings') {
+    state.settings = news.settings;
   } else if (news.type === 'chat') {
     listed(news.chat);
   } else if (news.type === 'spent') {

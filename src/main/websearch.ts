@@ -10,7 +10,7 @@ interface Found {
   error?: {message?: string};
 }
 
-export const webSearch = async (text: string, o: {url: string; headers: Record<string, string>; spent: (usd: number, model: string) => void}): Promise<string> => {
+export const webSearch = async (text: string, o: {url: string; headers: Record<string, string>; spent: (usd: number, model: string) => void; found?: (addresses: string[]) => void}): Promise<string> => {
   const answer = await fetch(o.url + '/v1/chat/completions', {
     method: 'POST',
     headers: {'content-type': 'application/json', ...o.headers},
@@ -29,6 +29,7 @@ export const webSearch = async (text: string, o: {url: string; headers: Record<s
   if (!answer.ok || found.error) throw new Error(`The search did not work: ${found.error?.message || `HTTP ${answer.status}`}`);
   const message = found.choices?.[0]?.message;
   const pages = new Map((message?.annotations || []).filter(a => a.url_citation).map(a => [a.url_citation!.url, a.url_citation!]));
+  o.found?.([...pages.keys()]); // not those in the words of the model: it could be told to write one down
   const list = [...pages.values()].map(p => `- ${p.title || p.url} ${p.url}${p.content ? `\n  ${p.content.replace(/\s+/g, ' ').slice(0, 500)}` : ''}`).join('\n');
   return (message?.content?.trim() || 'Nothing was found.') + (list ? `\n\nPages:\n${list}` : '');
 };

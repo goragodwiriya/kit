@@ -24,11 +24,19 @@ const MAX_ABOUT = 300;
 const MAX_COMMAND = 4000;
 
 /** Files that hold passwords and keys, wherever they are, and as they appear in a command */
-export const SECRET_FILES = ['**/settings/database.php', '**/settings/config.php', '**/.env', '**/.env.*', '**/.vscode/sftp.json', '**/.claude/.credentials.json'];
+export const SECRET_FILES = ['**/settings/database.php', '**/settings/config.php', '**/application/config/database.php', '**/wp-config.php', '**/.env', '**/.env.*', '**/.vscode/sftp.json', '**/sftp-config.json', '**/.ftpconfig', '**/.htpasswd', '**/.netrc', '**/.claude/.credentials.json',
+  '**/id_rsa', '**/id_ecdsa', '**/id_ed25519', ...['key', 'pem', 'ppk', 'p12', 'pfx', 'jks', 'keystore', 'kdbx'].map(type => `**/*.${type}`)];
 /** Logins and keys of the person's own programs, out of reach as well */
-export const PRIVATE_FILES = ['~/.ssh/**', '~/.gnupg/**', '~/.pgpass', '~/.my.cnf', '~/.claude.json', '~/.claude/.credentials.json', '~/.git-credentials', '~/.aws/**', '~/.config/gh/**', '~/.config/google-chrome/**', '~/.config/chromium/**', '~/.config/filezilla/**', '~/.mozilla/**', '~/.thunderbird/**', '~/.local/share/keyrings/**', '~/.docker/config.json',
-  ...(process.platform !== 'win32' ? [] : ['Local/Google/Chrome', 'Local/Microsoft/Edge', 'Local/Microsoft/Credentials', 'Roaming/Microsoft/Credentials', 'Roaming/Mozilla', 'Roaming/Thunderbird', 'Roaming/gnupg', 'Roaming/GitHub CLI', 'Roaming/FileZilla'].map(f => `~/AppData/${f}/**`))];
-const SECRET_IN_COMMAND = /settings[\\/](database|config)\.php|settings\/\S*[*?[]|\bcd\s+\S*settings\b|(^|[\s/'"=<])\.env(\.|\b)|sftp\.json|\.credentials\.json|\.claude\.json|\.ssh\b|\.pgpass|\.my\.cnf/;
+export const PRIVATE_FILES = ['~/.ssh/**', '~/.gnupg/**', '~/.pgpass', '~/.my.cnf', '~/.claude.json', '~/.claude/.credentials.json', '~/.git-credentials', '~/.aws/**', '~/.docker/config.json',
+  '~/.npmrc', '~/.yarnrc', '~/.yarnrc.yml', '~/.netrc', '~/_netrc', '~/.pypirc', '~/.composer/auth.json', '~/.cargo/credentials', '~/.cargo/credentials.toml', '~/.gem/credentials', '~/.m2/settings.xml', '~/.gradle/gradle.properties',
+  '~/.kube/**', '~/.azure/**', '~/.terraform.d/credentials.tfrc.json', '~/.vault-token', '~/.s3cfg', '~/.boto', '~/.password-store/**', '~/.bash_history', '~/.zsh_history', '~/.mysql_history', '~/.psql_history', '~/.python_history', '~/.node_repl_history',
+  '~/.codex/auth.json', '~/.gemini/oauth_creds.json', '~/.mozilla/**', '~/.thunderbird/**', '~/snap/firefox/**', '~/snap/chromium/**', '~/snap/thunderbird/**', '~/.local/share/keyrings/**', '~/.local/share/kwalletd/**', '~/.local/share/opencode/auth.json',
+  ...['gh', 'glab-cli', 'hub', 'gcloud', 'doctl', 'rclone', 'filezilla', 'lftp', 'google-chrome', 'google-chrome-beta', 'chromium', 'BraveSoftware', 'vivaldi', 'opera', 'microsoft-edge', 'Claude', 'Slack', 'discord', 'Signal', 'Bitwarden'].map(f => `~/.config/${f}/**`), '~/.config/composer/auth.json',
+  ...['Code', 'Code - Insiders', 'VSCodium', 'Cursor'].map(f => `~/.config/${f}/User/globalStorage/**`),
+  ...['org.mozilla.firefox', 'org.mozilla.Thunderbird', 'com.google.Chrome', 'org.chromium.Chromium', 'com.brave.Browser', 'org.filezillaproject.Filezilla'].map(f => `~/.var/app/${f}/**`),
+  ...(process.platform !== 'win32' ? [] : ['Local/Google/Chrome', 'Local/Chromium', 'Local/BraveSoftware', 'Local/Vivaldi', 'Local/Microsoft/Edge', 'Local/Microsoft/Credentials', 'Roaming/Microsoft/Credentials', 'Roaming/Microsoft/Protect', 'Roaming/Microsoft/Windows/PowerShell/PSReadLine', 'Roaming/Mozilla', 'Roaming/Thunderbird', 'Roaming/Opera Software',
+    'Roaming/gnupg', 'Roaming/GitHub CLI', 'Roaming/FileZilla', 'Roaming/gcloud', 'Roaming/rclone', 'Roaming/Composer/auth.json', 'Roaming/Claude', 'Roaming/Slack', 'Roaming/discord', 'Roaming/Code/User/globalStorage', 'Roaming/Cursor/User/globalStorage'].map(f => `~/AppData/${f}/**`))];
+const SECRET_IN_COMMAND = /settings[\\/](database|config)\.php|settings\/\S*[*?[]|\bcd\s+\S*settings\b|(^|[\s/'"=<])\.env(\.|\b)|sftp(-config)?\.json|\.credentials\.json|\.claude\.json|\.ssh\b|\.pgpass|\.my\.cnf|wp-config\.php|\.ftpconfig|\.htpasswd|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.gnupg|\.aws\b|\.kube\b|\.azure\b|\.docker[\\/]config|\.vault-token|rclone\.conf|composer[\\/]auth\.json|\.(bash|zsh|mysql|psql)_history|\bid_(rsa|ecdsa|ed25519)\b|[\w-]\.(pem|ppk|p12|pfx|jks|keystore|kdbx)\b/;
 
 /** Work that is lost for good, or leaves this computer: asked about also where commands need no approval */
 const LOSES = [
@@ -62,6 +70,9 @@ export function guard(given: unknown): {decision: 'ask' | 'deny'; reason: string
   return RECURSIVE_SEARCH.test(command)
     ? {decision: 'deny', reason: 'Search folders with the Grep tool: it leaves out the files that hold passwords. Nothing of this command was run.'} : null;
 }
+
+/** Letters that nobody sees, or that turn the order of others around: what the person reads before they allow it has to be what runs */
+export const visible = (s: string): string => s.replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF\u{E0000}-\u{E007F}]/gu, c => `<U+${c.codePointAt(0)!.toString(16).toUpperCase()}>`);
 
 const text = (value: unknown, max: number): string => {
   const s = typeof value === 'string' ? value : value === undefined || value === null ? '' : JSON.stringify(value);
@@ -131,7 +142,7 @@ export function describe(tool: string, given: unknown, cwd: string): Part & {kin
   if (SHELLS.has(tool)) {
     part.kind = 'run';
     part.about = text(input.description || input.command, MAX_ABOUT);
-    part.command = text(input.command, MAX_COMMAND);
+    part.command = visible(text(input.command, MAX_COMMAND));
   } else if (EDIT.has(tool)) {
     part.about = text(file(input.file_path ?? input.notebook_path), MAX_ABOUT);
   } else if (tool === 'Read') {

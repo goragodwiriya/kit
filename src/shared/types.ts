@@ -4,7 +4,8 @@ import type {Language} from './words.ts';
 /** Projects: ask first, work on its own, plan first. Chats without a project: only talk, or also read this computer */
 export type Mode = 'default' | 'acceptEdits' | 'plan' | 'chat' | 'read';
 
-export type PartKind = 'look' | 'edit' | 'run' | 'other' | 'site' | 'question' | 'plan';
+/** site: a command wants to reach a website; page: the AI wants to open one; trust: the project brings hooks and rules */
+export type PartKind = 'look' | 'edit' | 'run' | 'other' | 'site' | 'page' | 'question' | 'plan' | 'trust';
 export type PartState = 'run' | 'ask' | 'ok' | 'error' | 'denied' | 'stopped';
 
 /** One text, tool call or note of an answer, or what the person said meanwhile. Of that, state is `run` until the model has read it, `stopped` when it never did */
@@ -39,6 +40,12 @@ export interface Question {
   options?: {label: string; description?: string}[];
 }
 
+/** What a project brings along that runs or allows something by itself */
+export interface Grant {
+  what: 'hook' | 'allow' | 'env' | 'skill' | 'other';
+  text: string;
+}
+
 /** The engine waits for the person */
 export interface Ask {
   id: string;
@@ -47,7 +54,12 @@ export interface Ask {
   kind: PartKind;
   what?: Part;
   questions?: Question[];
-  always?: {type: 'rules' | 'edits'; show: string[]};
+  /** sites: that website, in every chat */
+  always?: {type: 'rules' | 'edits' | 'sites'; show: string[]};
+  /** Of a page: all of its address */
+  address?: string;
+  /** Of a project that is to be trusted */
+  grants?: Grant[];
   /** It leaves the folder of the project, or the sandbox */
   outside?: boolean;
 }
@@ -278,6 +290,8 @@ export interface Settings {
   reviewer: string;
   /** More websites that commands in the sandbox may reach */
   hosts: string[];
+  /** Websites of which the AI opens every page without asking */
+  sites: string[];
   /** USD in a month: when that much is spent, nothing more is sent to models that cost money. 0: no limit */
   limit: number;
   /** Folder that gets a copy of everything every day, '' for none */
@@ -383,6 +397,8 @@ export type News =
   | {type: 'backup'; backup: Backup}
   | {type: 'engine'; engine: Engine}
   | {type: 'left'; left: Left[]}
+  /** Changed by an answer of the person in a chat */
+  | {type: 'settings'; settings: Settings}
   | {type: 'terminal'; project: string; data: string}
   | {type: 'terminalEnd'; project: string};
 

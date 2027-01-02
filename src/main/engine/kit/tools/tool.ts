@@ -14,6 +14,8 @@ export interface Output {
   created?: boolean;
   written?: string;
   answers?: Record<string, string>;
+  /** Addresses in a page, as the website wrote them */
+  links?: string[];
 }
 
 /** What permit() says: go on, ask the person, or no, with a reason for the model */
@@ -45,6 +47,8 @@ export interface Place {
   mode: () => string;
   /** Files that nobody may open here */
   closed: (file: string) => boolean;
+  /** Files that run outside of the sandbox, such as scripts of hooks: a change of them is asked about in every mode */
+  scripts: string[];
   /** Folders outside of the project that are read without asking, null for all */
   reads: string[] | null;
   env: Record<string, string | undefined>;

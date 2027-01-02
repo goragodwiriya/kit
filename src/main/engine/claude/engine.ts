@@ -8,7 +8,7 @@ import type {Content, Engine, Event, Host, Job, Said, Turn} from '../engine.ts';
 import {sweep} from '../sandbox.ts';
 import {serverOf} from '../servers.ts';
 import {eventsOf} from './events.ts';
-import {environment, fullAt, optionsOf, sandboxOf, standing} from './options.ts';
+import {environment, fullAt, optionsOf, sandboxOf, standing, withEnv} from './options.ts';
 
 const CHECK_MS = 25000;
 const EDITS = ['Edit', 'Write', 'NotebookEdit'];
@@ -51,7 +51,7 @@ export class ClaudeEngine implements Engine {
     let stderr = '';
     const prompt = async function* (): AsyncGenerator<SDKUserMessage> {
       await null; // until live is there
-      if (job.sandbox) await live.applyFlagSettings(sandboxOf(job.mode, job.folder));
+      if (job.sandbox) await live.applyFlagSettings(sandboxOf(job.mode, job));
       let first = true;
       // It stays open to the end: otherwise there would be nobody to ask for approval
       for await (const {id, content} of said) {
@@ -90,7 +90,13 @@ export class ClaudeEngine implements Engine {
             timeout: 900, // the browser may have to be downloaded
             hooks: [async event => {
               if (event.hook_event_name !== 'PreToolUse') return {};
-              const verdict = await host.before({id: event.tool_use_id, tool: event.tool_name, input: event.tool_input || {}});
+              const input = (event.tool_input || {}) as Record<string, unknown>;
+              let verdict = await host.before({id: event.tool_use_id, tool: event.tool_name, input});
+              // Only for what stays in the sandbox: the same names would lead a program outside of it to what commands have left there
+              if (job.sandbox && event.tool_name === 'Bash' && !input.dangerouslyDisableSandbox && !(verdict && 'decision' in verdict)) {
+                const now = verdict?.input || input;
+                verdict = {input: {...now, command: withEnv(String(now.command), job.sandbox.env)}};
+              }
               return !verdict ? {} : {hookSpecificOutput: {hookEventName: 'PreToolUse' as const, ...('input' in verdict ? {updatedInput: verdict.input} : {permissionDecision: verdict.decision, permissionDecisionReason: verdict.reason})}};
             }]
           }],
@@ -116,7 +122,7 @@ export class ClaudeEngine implements Engine {
         for await (const message of live) {
           for (const event of eventsOf(message, home)) {
             if (event.type === 'answered') answered = true;
-            if (event.type === 'mode' && job.sandbox) live.applyFlagSettings(sandboxOf(event.mode, job.folder)).catch(e => console.error(e));
+            if (event.type === 'mode' && job.sandbox) live.applyFlagSettings(sandboxOf(event.mode, job)).catch(e => console.error(e));
             yield event;
           }
         }

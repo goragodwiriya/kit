@@ -2,7 +2,7 @@
  * An answer as a list of HTML blocks: its text, one line per edit and command
  * that opens to the diff or output, and one line for everything looked up in a row.
  */
-import type {Ask, Attachment, Live, Part} from '../shared/types.ts';
+import type {Ask, Attachment, Grant, Live, Part} from '../shared/types.ts';
 import {esc, icon} from './dom.ts';
 import {markdown} from './markdown.ts';
 import {many, tr} from '../shared/words.ts';
@@ -74,6 +74,15 @@ export const blocksOf = (parts: Part[], live: Live | null): string[] => {
   return blocks;
 };
 
+const GRANTS: Record<Grant['what'], string> = {
+  hook: tr('รันเองด้วยสิทธิ์เต็มของคุณ นอก sandbox', 'Run by themselves with all of your rights, outside of the sandbox'), allow: tr('ทำได้โดยไม่ถามคุณ', 'Done without asking you'),
+  env: tr('ตัวแปรที่ส่งให้คำสั่ง', 'Variables for the commands'), skill: tr('skill และ agent ที่ได้สิทธิ์เพิ่ม', 'Skills and agents that get more rights'), other: tr('ค่าตั้งอื่นที่มีผลกับ Claude Code', 'Other settings that Claude Code follows')
+};
+const grantsHtml = (grants: Grant[]): string => (Object.keys(GRANTS) as Grant['what'][]).map(what => {
+  const lines = grants.filter(g => g.what === what);
+  return lines.length ? `<p>${GRANTS[what]}</p><pre>${lines.map(g => esc(g.text)).join('\n')}</pre>` : '';
+}).join('');
+
 /** The engine waits for the person: may it do this, which answer, is the plan good */
 const askHtml = (ask: Ask, p: Part): string => {
   const button = (what: string, text: string, main = false): string => `<button type="button" class="btn${main ? ' is-main' : ''}" data-do="answer" data-answer="${what}">${text}</button>`;
@@ -90,6 +99,14 @@ const askHtml = (ask: Ask, p: Part): string => {
   } else if (ask.kind === 'plan') {
     head = tr('ทำตามแผนนี้ไหม', 'Follow this plan?');
     foot = button('edits', tr('ทำเลย', 'Do it'), true) + button('allow', tr('ทำเลย แต่ถามก่อนแก้ทุกครั้ง', 'Do it, but ask before every edit')) + button('deny', tr('ปรับแผน', 'Change the plan')) + reason(tr('อยากให้ปรับแผนตรงไหน', 'What should be different in the plan'));
+  } else if (ask.kind === 'trust') {
+    head = tr('เชื่อใจสิ่งที่มากับโปรเจ็คนี้ไหม', 'Trust what comes with this project?');
+    body = `<p>${tr('ไฟล์ใน .claude ของโปรเจ็คนี้ขอรันหรืออนุญาตสิ่งเหล่านี้เอง ถ้าโปรเจ็คมาจากคนอื่น อ่านก่อนตอบ Kit จะถามอีกครั้งเมื่อมีการเปลี่ยน', 'The files in .claude of this project want to run or allow these by themselves. If the project comes from somebody else, read them first. Kit asks again when they change')}</p>${grantsHtml(ask.grants || [])}`;
+    foot = button('allow', tr('เชื่อใจและใช้', 'Trust and use them'), true) + button('deny', tr('ทำงานต่อโดยไม่ใช้', 'Work without them'));
+  } else if (ask.kind === 'page') {
+    head = tr('ให้ AI เปิดหน้าเว็บนี้ไหม', 'Let the AI open this page?');
+    body = `<pre>${esc(ask.address)}</pre><p>${tr('AI เขียนที่อยู่นี้เอง ไม่ได้มาจากคุณหรือผลค้นเว็บ ดูก่อนว่าไม่มีข้อมูลของคุณติดไปกับที่อยู่', 'The AI wrote this address itself: it does not come from you or from a search. Check that none of your data goes with it')}</p>`;
+    foot = button('allow', tr('เปิดหน้านี้', 'Open it'), true) + button('always', tr(`เปิด ${esc(ask.always?.show[0])} ได้ตลอด`, `Always open ${esc(ask.always?.show[0])}`)) + button('deny', tr('ไม่อนุญาต', 'Do not allow')) + reason(tr('ถ้าไม่อนุญาต บอกเหตุผลหรือสิ่งที่ให้ทำแทน', 'If not: why, or what to do instead'));
   } else {
     head = ask.kind === 'edit' ? tr('ให้ AI แก้ไฟล์นี้ไหม', 'Let the AI edit this file?') : ask.kind === 'run' ? tr('ให้ AI รันคำสั่งนี้ไหม', 'Let the AI run this command?') : ask.kind === 'site' ? tr('ให้คำสั่งติดต่อเว็บนี้ได้ไหม', 'Let commands connect to this website?') : tr(`ให้ AI ใช้ ${esc(p.tool)} ไหม`, `Let the AI use ${esc(p.tool)}?`);
     const {always} = ask;

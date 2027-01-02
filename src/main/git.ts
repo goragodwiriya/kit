@@ -14,6 +14,8 @@ const LONGEST_MS = 15 * 60_000;
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
 /** Commands that only read take every path as it is written. Not set for the others: their hooks, and git itself, would inherit it */
 const READS = ['status', 'log', 'diff', 'show', 'ls-files'];
+/** They look into repositories inside of this one, whose own settings name programs for git to run */
+const DEEP = ['status', 'diff', 'show'];
 const THOSE = ['--pathspec-from-file=-', '--pathspec-file-nul'];
 const IGNORED = ['node_modules/', '.env', '.env.*', '!.env.example', '.DS_Store', 'Thumbs.db'];
 /** What git leaves in a file where two changes meet */
@@ -64,7 +66,7 @@ export class Git {
   run(folder: string, args: string[], o: {input?: string; also?: number; of?: string} = {}): Promise<string> {
     return new Promise((done, failed) => {
       // A group of its own: what git starts, such as a hook, ends with it, and nothing asks for a password in a terminal behind Kit
-      const child = spawn('git', [...(READS.includes(args[0]) ? ['--literal-pathspecs'] : []), '-c', 'core.quotePath=false', '-c', 'color.ui=false', ...args], {cwd: folder, env: this.env, stdio: 'pipe', detached: !WINDOWS, windowsHide: true});
+      const child = spawn('git', [...(READS.includes(args[0]) ? ['--literal-pathspecs', '-c', 'core.fsmonitor=false'] : []), '-c', 'core.quotePath=false', '-c', 'color.ui=false', args[0], ...(DEEP.includes(args[0]) ? ['--ignore-submodules=dirty'] : []), ...args.slice(1)], {cwd: folder, env: this.env, stdio: 'pipe', detached: !WINDOWS, windowsHide: true});
       const out: Buffer[] = [];
       const said: Buffer[] = [];
       if (o.of) this.working.set(o.of, child);

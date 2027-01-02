@@ -79,7 +79,7 @@ export class KitEngine implements Engine {
     const {shrink} = this;
     const calls: {[C in Call]: (body: Calls[C][0], gone: AbortSignal) => Promise<Calls[C][1]>} = {
       before: step => host.before(step),
-      after: async ({id, result, edited}) => (host.after(id, result, edited), null),
+      after: async ({id, result, edited, links}) => (host.after(id, result, edited, links), null),
       settled: ({harmless, ...request}, gone) => host.settled({...request, signal: gone, harmless: async () => harmless}),
       approve: ({harmless, ...request}, gone) => host.approve({...request, signal: gone, harmless: async () => harmless}),
       own: async ({tool: name, input}) => {

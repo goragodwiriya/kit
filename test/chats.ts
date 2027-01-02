@@ -47,7 +47,7 @@ before(async () => {
   chats = new Chats({
     home: path.join(dir, 'home'), store, relay, servers, structuredPatch, engines: {claude: new ClaudeEngine({home: path.join(dir, 'home')}), kit: new KitEngine({home: path.join(dir, 'home')})}, tell: news => hear(news), about: () => ({window: set.window, images: true, tools: true}),
     root: path.join(import.meta.dirname, '..'), browser: () => set.browser(), draw: () => set.draw,
-    search: () => (text, spent) => webSearch(text, {url: model.url, headers: {}, spent})
+    search: () => (text, spent, found) => webSearch(text, {url: model.url, headers: {}, spent, found})
   });
 });
 after(async () => {
@@ -66,17 +66,19 @@ export const project = (name: string, mode: Mode = 'acceptEdits', url = ''): str
   return chats.projects.save({path: folder, name: '', mode, url}).path;
 };
 
-/** Ask, answer what it asks back, and wait until it is done */
-export const talk = (o: {chat?: string; text?: string; project?: string; mode?: Mode; say: Say; reply?: (ask: Ask) => Omit<Reply, 'ask'>; live?: (chat: string) => void; doing?: (what: string) => void; again?: boolean}) => {
+/** Ask, answer what it asks back, and wait until it is done. What a project brings along is trusted, and not among the questions, when a test says nothing about it */
+export const talk = (o: {trust?: boolean; chat?: string; text?: string; project?: string; mode?: Mode; say: Say; reply?: (ask: Ask) => Omit<Reply, 'ask'>; live?: (chat: string) => void; doing?: (what: string) => void; again?: boolean}) => {
   const chat = o.chat || randomUUID();
   model.say = o.say;
   model.requests.length = 0;
   return new Promise<{chat: string; done: Extract<News, {type: 'done'}>; asks: Ask[]; parts: Part[]}>((resolve, reject) => {
     const asks: Ask[] = [];
     hear = news => {
-      if (news.type === 'live' && news.ask && news.ask.id !== asks.at(-1)?.id) {
+      if (news.type === 'live' && news.ask?.kind === 'trust' && o.trust === undefined) {
+        chats.get(chat).reply({ask: news.ask.id, allow: true});
+      } else if (news.type === 'live' && news.ask && news.ask.id !== asks.at(-1)?.id) {
         asks.push(news.ask);
-        chats.get(chat).reply({ask: news.ask.id, ...(o.reply ? o.reply(news.ask) : {allow: true})});
+        chats.get(chat).reply({ask: news.ask.id, ...(news.ask.kind === 'trust' ? {allow: o.trust!} : o.reply ? o.reply(news.ask) : {allow: true})});
       }
       if (news.type === 'live') o.live?.(chat);
       if (news.type === 'live' && news.doing) o.doing?.(news.doing);

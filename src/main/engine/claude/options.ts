@@ -3,7 +3,11 @@ import path from 'node:path';
 import {createSdkMcpServer, tool, type McpServerConfig, type Options, type PermissionRuleValue, type PermissionUpdate, type Settings} from '@anthropic-ai/claude-agent-sdk';
 import type {Mode} from '../../../shared/types.ts';
 import type {Job, OwnTool, Standing} from '../engine.ts';
+import {ABOUT_DATA} from '../kit/prompts.ts';
+import {closedTo} from '../kit/rules.ts';
+import {FOREIGN, instructionsFor} from '../kit/settings.ts';
 import {OWN} from '../servers.ts';
+import {limitsOf} from '../trust.ts';
 
 const WINDOWS = process.platform === 'win32';
 /** More than this is not sent with a request, also when the model could read more: every request sends the whole chat again */
@@ -37,7 +41,9 @@ export function standing(list: PermissionUpdate[] = []): Standing | null {
 }
 
 /** Only a chat that may edit without asking may change the project with a command */
-export const sandboxOf = (mode: Mode, folder: string): Settings => ({sandbox: {filesystem: {denyWrite: mode === 'acceptEdits' ? [] : [folder]}}});
+export const sandboxOf = (mode: Mode, {folder, sandbox}: Pick<Job, 'folder' | 'sandbox'>): Settings => ({sandbox: {filesystem: {denyWrite: mode === 'acceptEdits' ? sandbox!.keep : [folder]}}});
+/** A command that gets names for the environment which nothing else here may see */
+export const withEnv = (command: string, env: Record<string, string>): string => `export ${Object.entries(env).map(([name, value]) => `${name}='${value.replaceAll("'", "'\\''")}'`).join(' ')}; ${command}`;
 
 const sandboxSettings = ({hosts, write, closed}: NonNullable<Job['sandbox']>): Settings['sandbox'] => ({
   enabled: true,
@@ -67,8 +73,12 @@ export const environment = (home: string, {env, relay}: Pick<Job, 'env' | 'relay
 });
 
 export const optionsOf = (job: Job, home: string, program: string | undefined): Options => {
-  const {project, mode, model, window, session, at, guide, sandbox, reviewer} = job;
-  const prompt = [job.prompt, guide].filter(Boolean).join('\n\n');
+  const {project, mode, model, window, session, at, guide, sandbox, reviewer, folder} = job;
+  // Claude Code reads the files with instructions only together with the hooks and rules, which the person does not trust here
+  const strange = project && !job.trusted;
+  const told = strange ? instructionsFor(folder, closedTo(job.closed)) : '';
+  const limits = strange ? limitsOf(folder) : {deny: [], ask: []};
+  const prompt = [job.prompt, told && `Instructions of the user and of the project:\n\n${told}`, guide].filter(Boolean).join('\n\n');
   const small = window < SMALL_WINDOW;
   return {
     pathToClaudeCodeExecutable: program,
@@ -77,16 +87,18 @@ export const optionsOf = (job: Job, home: string, program: string | undefined): 
     permissionMode: project ? (mode as 'default' | 'acceptEdits' | 'plan') : 'default',
     ...(session ? {resume: session, ...(at ? {resumeSessionAt: at} : {})} : {}),
     systemPrompt: project ? {type: 'preset', preset: 'claude_code', append: prompt} : prompt,
-    settingSources: project ? ['user', 'project'] : [],
+    settingSources: !project ? [] : strange ? ['user'] : ['user', 'project'],
     settings: {
       ...(sandbox ? {sandbox: sandboxSettings(sandbox)} : {}),
       permissions: {
         // Claude Code itself forgets what was approved when a turn ends
         allow: [...(job.reads ? job.reads.map(f => `Read(${ruleFile(f)}/**)`) : ['Read(//**)']), ...job.rules.map(ruleText)],
-        deny: job.closed.map(closedFile).flatMap(f => [`Read(${f})`, `Edit(${f})`])
+        deny: [...job.closed.map(closedFile).flatMap(f => [`Read(${f})`, `Edit(${f})`]), ...limits.deny],
+        ask: [...job.scripts.map(f => `Edit(${ruleFile(f)})`), ...limits.ask]
       },
       disableAutoMode: 'disable',
       autoMemoryEnabled: false,
+      ...(project ? {claudeMdExcludes: FOREIGN.map(name => `${folder.replaceAll('\\', '/')}/**/${name}/**`)} : {}),
       cleanupPeriodDays: 36500,
       skipWebFetchPreflight: true,
       attribution: {commit: '', pr: ''},
@@ -99,7 +111,7 @@ export const optionsOf = (job: Job, home: string, program: string | undefined): 
     strictMcpConfig: true,
     includePartialMessages: true,
     enableFileCheckpointing: project,
-    ...(reviewer ? {agents: {reviewer: {...reviewer, prompt: [reviewer.prompt, guide].filter(Boolean).join('\n\n')}}} : {}),
+    ...(reviewer ? {agents: {reviewer: {...reviewer, prompt: [reviewer.prompt, ABOUT_DATA, guide].filter(Boolean).join('\n\n')}}} : {}),
     env: {
       ...environment(home, job),
       // Without these it never sums up a chat with a small model, and the chat ends when the model is full

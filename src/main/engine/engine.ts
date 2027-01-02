@@ -66,6 +66,10 @@ export interface Job {
   reads: string[] | null;
   /** Files that stay closed: with their whole path, from the home folder (~/), or wherever they are (two stars and a slash first) */
   closed: string[];
+  /** The person lets the project run its hooks, and allow what its settings allow. What those forbid holds in any case */
+  trusted: boolean;
+  /** Files of the project that run outside of the sandbox, such as the scripts of its hooks: every change is asked about */
+  scripts: string[];
   /** null: commands run with all rights of the person, so each is asked about */
   sandbox: SandboxRules | null;
   servers: Record<string, ServerConfig>;
@@ -108,8 +112,8 @@ export type Approval = {allow: false; message: string; stop?: boolean} | {allow:
 export interface Host {
   /** Before every step, also of a subagent and also when it needs no approval */
   before: (step: Step) => Promise<Verdict>;
-  /** After every step that ran. edited: it changed a file */
-  after: (id: string, result: unknown, edited: boolean) => void;
+  /** After every step that ran. edited: it changed a file. links: addresses in a page that it opened, as the website wrote them */
+  after: (id: string, result: unknown, edited: boolean, links?: string[]) => void;
   /** What Kit says to a request without asking the person, null when it would ask. approve() does this first as well */
   settled: (request: Request) => Promise<Approval | null>;
   /** The event of the step has to come first, or the person sees it as that of a subagent */
