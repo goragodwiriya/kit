@@ -4,11 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
-import {createSdkMcpServer, tool, type McpServerConfig} from '@anthropic-ai/claude-agent-sdk';
 import {z} from 'zod';
 import {isDocument, readDocument} from '../documents.ts';
 import {SHAPES, type Wanted} from '../drawing.ts';
 import {pdfText} from '../pdftext.ts';
+import type {Content, OwnTool} from './engine.ts';
 import {kindOf} from './pictures.ts';
 import {OWN} from './servers.ts';
 import type {Stock} from './stock.ts';
@@ -33,7 +33,6 @@ export interface OwnToolsOptions {
   mayTake: (file: string) => boolean;
   inProject: boolean;
 }
-type Content = {type: 'text'; text: string} | {type: 'image'; data: string; mimeType: string};
 
 const MAX_FILE = 100_000_000;
 const MAX_ANSWER = 60_000;
@@ -88,7 +87,10 @@ const readPdf = async (file: string, data: Buffer, o: OwnToolsOptions, pages: st
   return content;
 };
 
-export const ownTools = (o: OwnToolsOptions): Record<string, McpServerConfig> => {
+/** A tool whose run gets what its input says */
+const tool = <S extends z.ZodRawShape>(name: string, description: string, input: S, run: (input: z.infer<z.ZodObject<S>>) => ReturnType<OwnTool['run']>, about: Pick<OwnTool, 'reads' | 'web'>): OwnTool => ({name, description, input, run, ...about});
+
+export const ownTools = (o: OwnToolsOptions): OwnTool[] => {
   const attempt = async (work: () => Promise<Content[]>): Promise<{content: Content[]; isError?: boolean}> => {
     try {
       return {content: await work()};
@@ -98,7 +100,7 @@ export const ownTools = (o: OwnToolsOptions): Record<string, McpServerConfig> =>
   };
   const {search, mayRead, stock, draw} = o;
   let made = 0;
-  const tools = [
+  return [
     ...(mayRead ? [tool('read_document', 'Read a PDF, Word, Excel or PowerPoint file (also .doc .xls .ppt .rtf .odt .ods .odp) of this computer as text. Excel cells come with their row and column. Scanned PDF pages come as pictures.', {
       file_path: z.string().describe('Path of the file'),
       pages: z.string().optional().describe('Of a PDF: one page or a range, such as 3 or 10-20. All when left out'),
@@ -117,14 +119,14 @@ export const ownTools = (o: OwnToolsOptions): Record<string, McpServerConfig> =>
         {type: 'text', text: part(document.text + (document.left ? `\n[Left out: ${document.left}]` : ''), offset)},
         ...(!o.images || offset ? [] : document.pictures.slice(0, PICTURES_AT_ONCE).flatMap((p): Content[] => [{type: 'text', text: `${p.name}:`}, {type: 'image', data: p.data.toString('base64'), mimeType: types[p.type]}]))
       ];
-    }), {annotations: {readOnlyHint: true}, alwaysLoad: true})] : []),
+    }), {reads: true})] : []),
     ...(search ? [tool('web_search', 'Search the web. Gives what was found with the addresses of the pages. Use it for what is new, may have changed, or that you do not know for sure; open a page with WebFetch when you need more of it. Name the pages you used in your answer, as links.', {
       query: z.string().min(2).describe('What to look for, in the language that has the best pages about it')
-    }, ({query}) => attempt(async () => [{type: 'text', text: await search(query)}]), {annotations: {readOnlyHint: true, openWorldHint: true}, alwaysLoad: true})] : []),
+    }, ({query}) => attempt(async () => [{type: 'text', text: await search(query)}]), {reads: true, web: true})] : []),
     ...(stock ? [tool('stock_pictures', `Finds sample photos and backgrounds on this computer that may be used freely, also in websites for customers. Use them for pages that need pictures, instead of placeholders or addresses of other websites: copy the file into the project. Gives path | size | title | categories; the user sees them. Categories: ${stock.categories.join(', ')}.`, {
       query: z.string().optional().describe('Words that say what the picture shows, Thai or English, such as: ร้านกาแฟ cafe'),
       category: z.string().optional()
-    }, ({query = '', category = ''}) => attempt(async () => [{type: 'text', text: stock.tell(query, category)}]), {annotations: {readOnlyHint: true}, alwaysLoad: true})] : []),
+    }, ({query = '', category = ''}) => attempt(async () => [{type: 'text', text: stock.tell(query, category)}]), {reads: true})] : []),
     ...(draw ? [tool('create_picture', `Makes a picture with an image model, or changes pictures. It costs the user a few cents: use it when the user wants a picture made or changed${stock ? '; sample photos are free with stock_pictures' : ''}. The user sees the result at once.`, {
       prompt: z.string().min(3).describe('All that the picture shows: subject, style, light, colors, and text in it word for word'),
       shape: z.enum(SHAPES).optional().describe('Width to height; 1:1 when left out'),
@@ -144,7 +146,6 @@ export const ownTools = (o: OwnToolsOptions): Record<string, McpServerConfig> =>
       const {data, usd} = await draw({prompt, shape, from: pictures});
       const file = o.place(data, kindOf(data) || 'png', String((rest as {file?: string}).file || ''));
       return [{type: 'text', text: `Saved as ${file}${usd ? ` ($${usd.toFixed(3)})` : ''}. The user sees it.`}];
-    }), {annotations: {readOnlyHint: false, openWorldHint: true}, alwaysLoad: true})] : [])
+    }), {reads: false, web: true})] : [])
   ];
-  return tools.length ? {[OWN]: createSdkMcpServer({name: OWN, version: '1.0.0', tools: tools as never, alwaysLoad: true})} : {};
 };

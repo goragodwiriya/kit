@@ -1,6 +1,6 @@
 /**
  * Signing in to MCP servers, with OAuth as MCP describes it: the person allows it in their browser,
- * and the tokens stay here, encrypted. Claude Code reaches such a server through the relay, which
+ * and the tokens stay here, encrypted. The engine reaches such a server through the relay, which
  * adds a token that is still good to every request and never tells it to anybody.
  */
 import http from 'node:http';
@@ -233,7 +233,7 @@ export class Logins {
     };
   }
 
-  /** Passes a request of Claude Code on to the server, with a token */
+  /** Passes a request of the engine on to the server, with a token */
   async pass(name: string, url: string, headers: Record<string, string>, request: http.IncomingMessage, response: http.ServerResponse): Promise<void> {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);

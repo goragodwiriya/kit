@@ -1,5 +1,5 @@
 /**
- * The sandbox that commands run in (bubblewrap, started by Claude Code). They
+ * The sandbox that commands run in (bubblewrap, started by the engine). They
  * read this computer, but change only the folder of the project and /tmp, and
  * reach only the websites listed here. What stays inside needs no approval;
  * what the person approves runs outside of it, with all rights of the person.
@@ -12,8 +12,6 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
-import type {Settings} from '@anthropic-ai/claude-agent-sdk';
-import type {Mode} from '../../shared/types.ts';
 import {PRIVATE_FILES} from './parts.ts';
 import {within} from './projects.ts';
 
@@ -52,22 +50,24 @@ function secretsOfOthers(folder: string): string[] {
     .flatMap(p => [p, ...folders(p)]).flatMap(p => SECRETS.map(s => path.join(p, s))).filter(f => fs.existsSync(f));
 }
 
-/** sandbox in the settings of Claude Code. closed: more files that no command may read; hosts: more websites it may reach */
-export function sandboxSettings(folder: string, closed: string[], hosts: string[] = []): Settings['sandbox'] {
-  const own = (p: string): string => path.join(os.homedir(), p);
-  return {
-    enabled: true,
-    autoAllowBashIfSandboxed: true,
-    network: {allowedDomains: [...HOSTS, ...hosts]},
-    filesystem: {
-      allowWrite: ['/tmp', ...['.npm', '.cache'].map(own).filter(p => fs.existsSync(p))],
-      denyRead: [...PRIVATE_FILES.map(f => own(f.replace(/^~\/|\/\*\*$/g, ''))).filter(p => fs.existsSync(p)), ...secretsOfOthers(folder), ...closed]
-    }
-  };
+export interface SandboxRules {
+  /** Websites that commands reach without asking */
+  hosts: string[];
+  /** Folders that they change, beside that of the project when the mode lets them */
+  write: string[];
+  /** Files and folders that they cannot read */
+  closed: string[];
 }
 
-/** Only a chat that may edit without asking may change the project with a command */
-export const sandboxOf = (mode: Mode, folder: string): Settings => ({sandbox: {filesystem: {denyWrite: mode === 'acceptEdits' ? [] : [folder]}}});
+/** closed: more files that no command may read; hosts: more websites it may reach */
+export function sandboxRules(folder: string, closed: string[], hosts: string[] = []): SandboxRules {
+  const own = (p: string): string => path.join(os.homedir(), p);
+  return {
+    hosts: [...HOSTS, ...hosts],
+    write: ['/tmp', ...['.npm', '.cache'].map(own).filter(p => fs.existsSync(p))],
+    closed: [...PRIVATE_FILES.map(f => own(f.replace(/^~\/|\/\*\*$/g, ''))).filter(p => fs.existsSync(p)), ...secretsOfOthers(folder), ...closed]
+  };
+}
 
 /** Whether settings in the folder let commands run outside of the sandbox without saying so */
 export const leavesSandbox = (folder: string): boolean => ['settings.json', 'settings.local.json'].some(name => {
@@ -91,7 +91,7 @@ export function gitEnvironment(home: string, folder: string): Record<string, str
   return {GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.excludesFile', GIT_CONFIG_VALUE_0: file};
 }
 
-/** Empty folders that Claude Code leaves in a project where commands have run */
+/** Empty folders that the sandbox leaves in a project where commands have run */
 export function sweep(folder: string): void {
   for (const name of ['.claude/.cc-writes', '.claude', '.git/glab-cli', '.git/NOTES_MERGE_WORKTREE']) {
     try {

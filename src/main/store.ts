@@ -14,9 +14,9 @@ export interface StoredProject {
 
 /** What the next question of a chat needs, beside its row */
 export interface Memory {
-  /** Session of Claude Code */
+  /** What the engine calls the chat */
   session: string;
-  /** Where that session goes on after messages were taken back */
+  /** Where it goes on after messages were taken back */
   at: string;
   /** Its latest message */
   leaf: string;

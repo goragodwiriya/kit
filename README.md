@@ -144,6 +144,8 @@ Electron and TypeScript, with the Claude Agent SDK as the part that reads and ed
 | `pictures/` | The library of sample pictures and its `catalog.json` |
 | `src/main/store.ts` | SQLite (`node:sqlite`) |
 | `src/main/engine/` | Chats, approvals, the sandbox, projects, MCP servers, Kit's own tools, pictures in chats, and what catches a model that repeats the same step |
+| `src/main/engine/engine.ts` | What Kit wants of an engine: the part that asks the model, runs the tools and remembers the chat |
+| `src/main/engine/claude/` | Claude Code as such an engine. Nothing else in Kit knows the Claude Agent SDK |
 | `src/main/workspace.ts`, `src/main/git.ts`, `src/main/terminals.ts` | The files, Git and terminal of the panel |
 | `src/main/pdftext.ts`, `src/ui/pdf.ts` | Read PDF files with Poppler or PDF.js |
 | `src/ui/` | The screens, without a framework. `models.ts` the list of models, `settings.ts` the settings, `tools.ts` and `git.ts` the panel. `editor.ts` (CodeMirror) and `terminal.ts` (xterm.js) are loaded when they are used |

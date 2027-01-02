@@ -5,7 +5,6 @@ import {execFile, spawn} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {promisify} from 'node:util';
 import {BrowserWindow, Menu, Notification, app, dialog, ipcMain, nativeTheme, net, protocol, safeStorage, shell} from 'electron';
-import {query} from '@anthropic-ai/claude-agent-sdk';
 import {structuredPatch} from 'diff';
 import type {About, Action, Actions, Attachment, News, State} from '../shared/types.ts';
 import {Backups} from './backup.ts';
@@ -15,6 +14,7 @@ import {MAX_PICTURES, convert, hasOffice, isDocument, onPath, pictureType, readD
 import {draw, drawers} from './drawing.ts';
 import {Git} from './git.ts';
 import {Chats} from './engine/chats.ts';
+import {ClaudeEngine} from './engine/claude/engine.ts';
 import {keepFile, sweepFiles} from './engine/pictures.ts';
 import {Refused, look, resolve} from './engine/projects.ts';
 import {Logins} from './engine/logins.ts';
@@ -110,7 +110,7 @@ const start = async (): Promise<void> => {
   const browser = new Browser(root);
   const engine = new ClaudeCode({home, root, source: JSON.parse(fs.readFileSync(path.join(root, 'dist/claude.json'), 'utf8')), tell: state => tell({type: 'engine', engine: state}), fetch: (url, o) => net.fetch(url as string, o)});
   const chats = new Chats({
-    home, store, relay, servers, query, structuredPatch, tell: news => tell(news), path: PATH,
+    home, store, relay, servers, structuredPatch, engine: new ClaudeEngine({home, program: engine}), tell: news => tell(news), path: PATH,
     about: id => ({window: 128000, images: true, tools: true, ...providers.model(id)}),
     search: () => {
       if (!secrets.get('openrouter')) return null;
@@ -128,7 +128,7 @@ const start = async (): Promise<void> => {
         return draw(wanted, {url, headers, model, spent});
       };
     },
-    root, browser: () => browser.ready(), claude: {ready: () => engine.ready(), file: () => engine.file}
+    root, browser: () => browser.ready()
   });
   const git = new Git(PATH, file => shell.trashItem(file));
   const workspace = new Workspace(git);

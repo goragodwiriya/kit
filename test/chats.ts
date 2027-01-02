@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {after, before} from 'node:test';
-import {query} from '@anthropic-ai/claude-agent-sdk';
 import {structuredPatch} from 'diff';
-import {Chats, type EngineOptions} from '../src/main/engine/chats.ts';
+import {Chats, type ChatsOptions} from '../src/main/engine/chats.ts';
+import {ClaudeEngine} from '../src/main/engine/claude/engine.ts';
 import {Logins} from '../src/main/engine/logins.ts';
 import {Servers} from '../src/main/engine/servers.ts';
 import {Relay} from '../src/main/relay.ts';
@@ -26,7 +26,7 @@ export const set = {
   browse: (() => {}) as (url: string) => void,
   /** Tokens that the model can take in */
   window: 200000,
-  draw: null as ReturnType<EngineOptions['draw']>,
+  draw: null as ReturnType<ChatsOptions['draw']>,
   browser: async (): Promise<void> => {}
 };
 export let relay: Relay;
@@ -41,7 +41,7 @@ before(async () => {
   const secrets = {get: (name: string) => secret[name] || '', set: async (name: string, value: string) => void (secret[name] = value)};
   servers = new Servers(secrets, () => store.settings(), new Logins(secrets, url => set.browse(url)));
   chats = new Chats({
-    home: path.join(dir, 'home'), store, relay, servers, query, structuredPatch, tell: news => hear(news), about: () => ({window: set.window, images: true, tools: true}),
+    home: path.join(dir, 'home'), store, relay, servers, structuredPatch, engine: new ClaudeEngine({home: path.join(dir, 'home')}), tell: news => hear(news), about: () => ({window: set.window, images: true, tools: true}),
     root: path.join(import.meta.dirname, '..'), browser: () => set.browser(), draw: () => set.draw,
     search: () => (text, spent) => webSearch(text, {url: model.url, headers: {}, spent})
   });

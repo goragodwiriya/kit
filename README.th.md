@@ -144,6 +144,8 @@ Electron + TypeScript ใช้ Claude Agent SDK เป็นส่วนที�
 | `pictures/` | คลังรูปตัวอย่างกับ `catalog.json` |
 | `src/main/store.ts` | SQLite (`node:sqlite`) |
 | `src/main/engine/` | แชต การขออนุมัติ sandbox โปรเจ็ค เซิร์ฟเวอร์ MCP เครื่องมือของ Kit เอง รูปในแชต และตัวจับโมเดลที่ทำขั้นเดิมซ้ำ |
+| `src/main/engine/engine.ts` | สิ่งที่ Kit ต้องการจากเครื่องยนต์: ส่วนที่ถามโมเดล รันเครื่องมือ และจำแชต |
+| `src/main/engine/claude/` | Claude Code ในฐานะเครื่องยนต์หนึ่งตัว ส่วนอื่นของ Kit ไม่รู้จัก Claude Agent SDK |
 | `src/main/workspace.ts`, `src/main/git.ts`, `src/main/terminals.ts` | ไฟล์ git และเทอร์มินัลของแผงข้างแชต |
 | `src/main/pdftext.ts`, `src/ui/pdf.ts` | อ่าน PDF ด้วย Poppler หรือ PDF.js |
 | `src/ui/` | หน้าจอ ไม่ใช้เฟรมเวิร์ก · `models.ts` ตัวเลือกโมเดล `settings.ts` หน้าตั้งค่า · `tools.ts` กับ `git.ts` แผงข้างแชต `editor.ts` (CodeMirror) และ `terminal.ts` (xterm.js) โหลดเมื่อเปิดใช้ |

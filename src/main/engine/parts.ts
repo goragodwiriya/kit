@@ -4,13 +4,13 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import type {PermissionRuleValue, PermissionUpdate} from '@anthropic-ai/claude-agent-sdk';
 import type {structuredPatch as StructuredPatch} from 'diff';
 import type {Part, PartKind, Question} from '../../shared/types.ts';
+import type {Result} from './engine.ts';
 import {OWN} from './servers.ts';
 
 export type Input = Record<string, any>;
-interface Hunk {
+export interface Hunk {
   oldStart: number;
   oldLines: number;
   newStart: number;
@@ -23,7 +23,7 @@ export const MAX_DIFF = 400;
 const MAX_ABOUT = 300;
 const MAX_COMMAND = 4000;
 
-/** Files that hold passwords and keys, as rules of Claude Code and as they appear in a command */
+/** Files that hold passwords and keys, wherever they are, and as they appear in a command */
 export const SECRET_FILES = ['**/settings/database.php', '**/settings/config.php', '**/.env', '**/.env.*', '**/.vscode/sftp.json', '**/.claude/.credentials.json'];
 /** Logins and keys of the person's own programs, out of reach as well */
 export const PRIVATE_FILES = ['~/.ssh/**', '~/.gnupg/**', '~/.pgpass', '~/.my.cnf', '~/.claude.json', '~/.claude/.credentials.json', '~/.git-credentials', '~/.aws/**', '~/.config/gh/**', '~/.config/google-chrome/**', '~/.config/chromium/**', '~/.config/filezilla/**', '~/.mozilla/**', '~/.thunderbird/**', '~/.local/share/keyrings/**', '~/.docker/config.json',
@@ -105,7 +105,7 @@ export function plannedDiff(tool: string, input: Input, structuredPatch: typeof 
   if (tool === 'Edit') {
     const from = String(input.old_string ?? '');
     const to = String(input.new_string ?? '');
-    // Without a match Claude Code will refuse the edit itself
+    // Without a match the engine will refuse the edit itself
     after = from === '' ? to : input.replace_all ? old.split(from).join(to) : old.replace(from, () => to);
   }
   return patchLines(structuredPatch('a', 'b', old, after, '', '', {context: 3}).hunks);
@@ -160,43 +160,21 @@ export function describe(tool: string, given: unknown, cwd: string): Part & {kin
   return part;
 }
 
-export const resultText = (content: unknown): string => (typeof content === 'string' ? content
-  : (Array.isArray(content) ? content : []).map(c => (c.type === 'text' ? c.text : `[${c.type}]`)).join('\n'));
-
 /** Put the result of a tool into its part */
-export function finishPart(part: Part, block: {content?: unknown; is_error?: boolean}, result: any): void {
-  const output = resultText(block.content).replace(/<\/?tool_use_error>/g, '');
-  part.state = block.is_error ? (['denied', 'stopped'].includes(part.state!) ? part.state : 'error') : 'ok';
+export function finishPart(part: Part, result: Result): void {
+  part.state = result.failed ? (['denied', 'stopped'].includes(part.state!) ? part.state : 'error') : 'ok';
   if (part.state === 'error') {
-    part.out = clip(output);
-  } else if (part.state === 'ok' && part.kind === 'edit' && result && typeof result === 'object') {
-    const lines = patchLines(result.structuredPatch);
-    part.diff = lines.length ? lines : typeof result.content === 'string'
-      ? patchLines([{oldStart: 0, oldLines: 0, newStart: 1, newLines: result.content.split('\n').length, lines: result.content.replace(/\n$/, '').split('\n').map((l: string) => '+' + l)}])
+    part.out = clip(result.output);
+  } else if (part.state === 'ok' && part.kind === 'edit') {
+    const lines = patchLines(result.hunks);
+    const {written} = result;
+    part.diff = lines.length ? lines : written !== undefined
+      ? patchLines([{oldStart: 0, oldLines: 0, newStart: 1, newLines: written.split('\n').length, lines: written.replace(/\n$/, '').split('\n').map(l => '+' + l)}])
       : part.diff;
-    part.isNew = result.type === 'create' || undefined;
+    part.isNew = result.created || undefined;
   } else if (part.state === 'ok' && part.kind === 'run') {
-    part.out = clip(output);
+    part.out = clip(result.output);
   } else if (part.state === 'ok' && part.kind === 'question') {
-    const answers = (result && result.answers) || {};
-    part.answers = Object.entries(answers).map(([q, a]) => [text(q, MAX_ABOUT), text(a, 1000)]);
+    part.answers = Object.entries(result.answers || {}).map(([q, a]) => [text(q, MAX_ABOUT), text(a, 1000)]);
   }
-}
-
-/** A permission rule as the settings of Claude Code write it */
-export const ruleText = (rule: PermissionRuleValue): string => (rule.ruleContent ? `${rule.toolName}(${rule.ruleContent})` : rule.toolName);
-
-/**
- * What "do not ask again" would allow, taken from the suggestions of Claude
- * Code: the narrowest one. Null when it must be asked every time.
- */
-export function standing(list: PermissionUpdate[] = []): {type: 'rules'; rules: PermissionRuleValue[]; show: string[]} | {type: 'edits'; show: string[]} | null {
-  const rules = list.flatMap(s => (s.type === 'addRules' && s.behavior === 'allow' ? s.rules : []));
-  if (rules.length) {
-    return {type: 'rules', rules, show: rules.map(ruleText)};
-  }
-  if (list.some(s => s.type === 'addDirectories')) {
-    return null; // all edits of this chat could then change files outside of the project
-  }
-  return list.some(s => s.type === 'setMode' && s.mode === 'acceptEdits') ? {type: 'edits', show: []} : null;
 }
