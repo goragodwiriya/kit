@@ -11,6 +11,7 @@ import chevronDown from 'lucide-static/icons/chevron-down.svg';
 import code from 'lucide-static/icons/square-code.svg';
 import copy from 'lucide-static/icons/copy.svg';
 import download from 'lucide-static/icons/download.svg';
+import engine from 'lucide-static/icons/engine.svg';
 import file from 'lucide-static/icons/file-text.svg';
 import files from 'lucide-static/icons/folder-tree.svg';
 import folder from 'lucide-static/icons/folder.svg';
@@ -43,7 +44,7 @@ import wrench from 'lucide-static/icons/wrench.svg';
 import x from 'lucide-static/icons/x.svg';
 import {tr} from '../shared/words.ts';
 
-const ICONS = {arrowDown, arrowLeft, arrowUp, backup, ban, branch, check, chevron, chevronDown, code, copy, download, file, files, folder, git, globe, info, inward, key, more, outward, paperclip, pencil, play, plug, plus, quote, refresh, review, search, settings, shield, side, star, stop, terminal, trash, undo, wallet, wrench, x};
+const ICONS = {arrowDown, arrowLeft, arrowUp, backup, ban, branch, check, chevron, chevronDown, code, copy, download, engine, file, files, folder, git, globe, info, inward, key, more, outward, paperclip, pencil, play, plug, plus, quote, refresh, review, search, settings, shield, side, star, stop, terminal, trash, undo, wallet, wrench, x};
 export type Icon = keyof typeof ICONS;
 
 export const esc = (value: unknown): string => String(value ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);

@@ -218,11 +218,11 @@ test('an MCP server to sign in to: in the browser, stopped, and with a client id
   }
 });
 
-test('the other engine: for new chats in the settings, and for one chat with the button beside its name', async () => {
+test('the other engine: for new chats in the settings, and for one chat below the message box', async () => {
   const choose = async (engine: string): Promise<void> => {
     await page.keyboard.press('Control+,');
-    await page.click('[data-section=tools]');
-    await page.selectOption('dialog [name=engine]', engine);
+    await page.click('[data-section=engine]');
+    await page.check(`dialog [name=engine][value=${engine}]`);
     await shot('17-engine');
     await page.click('dialog [data-close]');
   };
@@ -232,22 +232,27 @@ test('the other engine: for new chats in the settings, and for one chat with the
   model.say = () => [{text: 'คำตอบแรก'}];
   await ask('คำถามแรก');
   await done();
-  assert.equal(await page.isVisible('#engine_of'), false); // nothing new for who does not try it
+  const didIt = (): Promise<string | null> => page.textContent('.msg.is-bot:last-of-type .acts > span');
+  assert.match(await didIt() || '', /^Claude Code · /);
   await choose('kit');
-  assert.equal(await page.textContent('#engine_of'), 'Claude Code'); // the chat goes on as it began
-  await page.click('#engine_of');
+  assert.equal(await page.inputValue('#engine_of'), 'claude'); // the chat goes on as it began
+  await page.selectOption('#engine_of', 'kit');
+  await page.waitForSelector('#toasts :text("Kit ทำงานในแชตนี้ต่อ")');
   await shot('18-change-engine');
-  await page.click('dialog .is-main');
-  await page.waitForFunction(() => /Kit/.test(document.querySelector('#engine_of')!.textContent!));
   model.say = () => [{text: 'คำตอบที่สอง'}];
   await ask('คำถามที่สอง');
   await page.waitForFunction(() => /คำตอบที่สอง/.test(document.querySelector('.msg.is-bot:last-of-type')?.textContent || '') && document.querySelector('.msg.is-bot:last-of-type .acts.is-last'));
   assert.match(JSON.stringify(model.requests.at(-1).messages), /คำถามแรก.+คำตอบแรก.+คำถามที่สอง/);
   await shot('19-kit-engine');
+  assert.match(await didIt() || '', /^Kit · /);
   await page.click('#new');
+  await page.selectOption('#engine_of', 'claude'); // before the first question it is the choice for new chats
+  await page.waitForFunction(async () => (await (window as any).kit.call('state', null)).settings.engine === 'claude');
+  await page.selectOption('#engine_of', 'kit');
   await ask('แชตใหม่');
   await done();
-  assert.match(await page.textContent('#engine_of') || '', /ทดลอง/);
+  assert.equal(await page.inputValue('#engine_of'), 'kit');
+  assert.match(await didIt() || '', /^Kit · /);
   await choose(before);
   assert.deepEqual(wrong, []);
 });

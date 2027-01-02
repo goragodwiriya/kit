@@ -26,7 +26,6 @@
     <header id="top">
       <button type="button" class="tool" id="side_show" title="{{รายการแชต|List of chats}} (Ctrl+B)" data-icon="side"></button>
       <strong id="title"></strong>
-      <button type="button" id="engine_of" hidden></button>
       <button type="button" class="tool" data-tool="files" title="{{ไฟล์ของโปรเจ็ค|Files of the project}} (Ctrl+E)" data-icon="files"></button>
       <button type="button" class="tool" data-tool="git" title="{{Git: การแก้ไข commit pull และ push|Git: changes, commit, pull and push}} (Ctrl+G)" data-icon="git"></button>
       <button type="button" class="tool" data-tool="terminal" title="{{เทอร์มินัล|Terminal}} (Ctrl+`)" data-icon="terminal"></button>
@@ -53,6 +52,7 @@
           <label data-icon="shield"><select id="mode" aria-label="{{สิทธิ์ของแชตนี้|What the AI may do in this chat}}" title="{{สิ่งที่ AI ทำได้ในแชตนี้ ทุกอย่างที่อ่านถูกส่งไปที่ผู้ให้บริการโมเดล|What the AI may do in this chat. Everything it reads is sent to the provider of the model}}"></select></label>
           <span></span>
           <button type="button" id="full" hidden></button>
+          <label data-icon="engine"><select id="engine_of" aria-label="{{เครื่องยนต์|Engine}}"><option value="claude">Claude Code</option><option value="kit">{{Kit (ทดลอง)|Kit (trial)}}</option></select></label>
           <button type="button" id="model" title="{{เลือกโมเดล|Choose a model}} (Ctrl+M)" aria-haspopup="dialog"></button>
           <button type="button" id="stop" title="{{หยุด|Stop}} (Esc)" data-icon="stop" hidden></button>
           <button type="button" id="send" data-icon="arrowUp" disabled></button>

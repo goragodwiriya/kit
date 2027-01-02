@@ -163,6 +163,18 @@ const working = (name: string, heard: unknown[] = []): Play => async function* (
   yield answered;
 };
 
+test('the engine that the person picks for a chat in which none has worked yet is the one that begins', async () => {
+  const usual = store.settings().engine;
+  store.saveSettings({engine: 'kit'});
+  try {
+    store.saveChat({id: 'empty', project: path.join(dir, 'shop'), title: 'Empty', model: 'm', mode: 'default', updated: new Date().toISOString()});
+    assert.equal(chats.get('empty').use('claude').engine, 'claude');
+  } finally {
+    store.saveSettings({engine: usual});
+    await chats.remove('empty');
+  }
+});
+
 test('another engine goes on with a chat, and going back finds the one that did the work', async () => {
   const project = path.join(dir, 'shop');
   const heard: string[] = [];
@@ -195,6 +207,8 @@ test('another engine goes on with a chat, and going back finds the one that did 
   assert.match(heard.at(-2)!, /User: first[\s\S]+You: I am claude[\s\S]+User: third[\s\S]+The user now writes:\nfourth$/); // it was told what was said
   assert.equal(heard.at(-1), 'fifth');
   assert.equal(store.chats().find(c => c.id === chat)!.engine, 'kit');
+
+  assert.deepEqual(store.messages(chat).filter(m => m.role === 'assistant').map(m => m.engine), ['claude', 'claude', 'claude', 'kit', 'kit']); // every answer says who did it
 
   // The files: what the later one did goes back first, then that of the one before, up to the question
   engine.undone = [];

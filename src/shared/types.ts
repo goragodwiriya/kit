@@ -78,6 +78,8 @@ export interface Message {
   after?: string;
   parts?: Part[];
   model?: string;
+  /** Of an answer: what did the work */
+  engine?: EngineName;
   error?: string;
   /** Not finished: stopped, or the program was closed */
   cut?: boolean;

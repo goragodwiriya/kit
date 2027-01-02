@@ -498,7 +498,7 @@ class Chat {
     const earlier = memory.session ? '' : this.earlier();
     store.saveMessage(id, {role: 'user', turn: body.turn, text: body.text, files: body.files.length ? body.files : undefined, after: memory.leaf});
     // What is in the store while it runs is what is left when the program ends in the middle
-    const answer: Message = {role: 'assistant', turn: body.turn, parts: [], model: body.model, cut: true};
+    const answer: Message = {role: 'assistant', turn: body.turn, parts: [], model: body.model, engine: memory.engine, cut: true};
     this.answer = answer;
     this.stopped = false;
     this.abort = new AbortController();
@@ -985,8 +985,9 @@ class Chat {
   use(engine: EngineName): ChatRow {
     if (this.running) throw new Refused(tr('แชตนี้ยังทำงานอยู่', 'This chat is still working'));
     if (!Object.hasOwn(this.owner.o.engines, engine)) throw new Refused('Not allowed');
-    if (engine !== (this.memory.engine || 'claude')) {
-      Object.assign(this.memory, {past: this.worked, engine, session: '', first: '', leaf: '', at: ''});
+    const {memory} = this;
+    if (engine !== (memory.engine || (memory.session ? 'claude' : ''))) { // '': no engine has worked here yet
+      Object.assign(memory, {past: this.worked, engine, session: '', first: '', leaf: '', at: ''});
       this.goOn();
       this.save();
     }

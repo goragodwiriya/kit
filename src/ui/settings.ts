@@ -1,9 +1,9 @@
 /** The settings: everything is kept as soon as it is changed */
-import type {About, Actions, Backup, Bridge, Model, Provider, Server, ServerState, Settings, State} from '../shared/types.ts';
+import type {About, Actions, Backup, Bridge, EngineName, Model, Provider, Server, ServerState, Settings, State} from '../shared/types.ts';
 import {confirm, esc, icon, toast, usd, type Icon} from './dom.ts';
 import {locale, many, tr} from '../shared/words.ts';
 
-export type Section = 'general' | 'providers' | 'mcp' | 'tools' | 'costs' | 'backup' | 'about';
+export type Section = 'general' | 'engine' | 'providers' | 'mcp' | 'tools' | 'costs' | 'backup' | 'about';
 export interface SettingsOptions {
   call: Bridge['call'];
   run: (work: Promise<unknown>) => void;
@@ -15,7 +15,8 @@ export interface SettingsOptions {
   projectName: (path: string) => string;
 }
 
-const SECTIONS: [Section, string, Icon][] = [['general', tr('ทั่วไป', 'General'), 'settings'], ['providers', tr('ผู้ให้บริการโมเดล', 'Model providers'), 'key'], ['mcp', 'MCP', 'plug'], ['tools', tr('เครื่องมือของ AI', 'Tools of the AI'), 'wrench'], ['costs', tr('ค่าใช้จ่าย', 'Costs'), 'wallet'], ['backup', tr('ข้อมูลสำรอง', 'Backup'), 'backup'], ['about', tr('เกี่ยวกับ Kit', 'About Kit'), 'info']];
+export const ENGINES: Record<EngineName, string> = {claude: 'Claude Code', kit: 'Kit'};
+const SECTIONS: [Section, string, Icon][] = [['general', tr('ทั่วไป', 'General'), 'settings'], ['engine', tr('เครื่องยนต์', 'Engine'), 'engine'], ['providers', tr('ผู้ให้บริการโมเดล', 'Model providers'), 'key'], ['mcp', 'MCP', 'plug'], ['tools', tr('เครื่องมือของ AI', 'Tools of the AI'), 'wrench'], ['costs', tr('ค่าใช้จ่าย', 'Costs'), 'wallet'], ['backup', tr('ข้อมูลสำรอง', 'Backup'), 'backup'], ['about', tr('เกี่ยวกับ Kit', 'About Kit'), 'info']];
 const SHORTCUTS = [['Ctrl+N', tr('แชตใหม่', 'New chat')], ['Ctrl+K', tr('ค้นหาในแชต', 'Search the chats')], ['Ctrl+B', tr('ซ่อนหรือแสดงรายการแชต', 'Hide or show the list of chats')], ['Ctrl+M', tr('เลือกโมเดล', 'Choose a model')], ['Ctrl+,', tr('ตั้งค่า', 'Settings')], ['Ctrl+E', tr('ไฟล์ของโปรเจ็ค', 'Files of the project')], ['Ctrl+G', tr('การแก้ไขและ commit', 'Changes and commits')], ['Ctrl+`', tr('เทอร์มินัล', 'Terminal')], ['Esc', tr('หยุดคำตอบ', 'Stop the answer')]];
 const SERVER_STATE: Record<ServerState['state'], string> = {connected: tr('เชื่อมแล้ว', 'Connected'), failed: tr('เชื่อมไม่ได้', 'Cannot connect'), 'needs-auth': tr('ต้องเข้าสู่ระบบ', 'Needs a sign-in'), pending: tr('ยังไม่ตอบ', 'No answer yet'), disabled: tr('ปิดอยู่', 'Off')};
 
@@ -66,6 +67,15 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
       }));
     });
     at.querySelector('[data-open]')?.addEventListener('click', () => run(call('openPath', {path: about.instructions, how: 'code'})));
+  };
+
+  const engine = (): void => {
+    const choice = (name: EngineName, text: string, about: string): string => `<label class="switch"><input type="radio" name="engine" value="${name}"${o.state().settings.engine === name ? ' checked' : ''}><span>${text}<small>${about}</small></span></label>`;
+    const at = fresh(`<p>${tr('เครื่องยนต์คือส่วนที่คุยกับโมเดล แก้ไฟล์ และรันคำสั่ง แชตใหม่ใช้ตัวที่เลือกไว้ที่นี่', 'The engine talks to the model, edits files and runs commands. New chats use the one that you choose here')}</p>`
+      + choice('claude', 'Claude Code', tr('ของ Anthropic ผ่านงานจริงมามากกว่า', 'By Anthropic. It has done more real work'))
+      + choice('kit', tr('Kit (ทดลอง)', 'Kit (trial)'), tr('เครื่องยนต์ของ Kit เอง ทำได้เหมือนกัน แต่ผ่านงานจริงมาน้อยกว่า', 'Kit’s own engine. It does the same things, but has done less real work'))
+      + `<p class="comment">${tr('แชตที่มีอยู่แล้วใช้เครื่องยนต์เดิมต่อ ชื่อของมันอยู่ใต้ช่องพิมพ์ข้างโมเดล กดที่ชื่อเพื่อเปลี่ยนเฉพาะแชตนั้น และใต้ทุกคำตอบบอกไว้ว่าตัวไหนทำ', 'Chats that you already have stay with theirs. Its name is below the message box, beside the model: click it to change that chat alone. Below every answer you see which one did it')}</p>`);
+    at.addEventListener('change', e => run(o.save({engine: (e.target as HTMLInputElement).value as EngineName})));
   };
 
   // ---- Providers --------------------------------------------------------------
@@ -269,10 +279,7 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
     const drawers = await call('drawers', null);
     if (!still('tools')) return;
     const reviewers: [string, string][] = [['', tr('โมเดลเดียวกับแชต', 'The model of the chat')], ...[...new Set([settings.reviewer, ...settings.models])].filter(Boolean).map((id): [string, string] => [id, o.modelName(id)])];
-    const engines: [string, string][] = [['claude', tr('Claude Code ของ Anthropic', 'Claude Code by Anthropic')], ['kit', tr('เครื่องยนต์ของ Kit เอง (ทดลอง)', 'Kit’s own engine (trial)')]];
-    const at = fresh(`<label>${tr('เครื่องยนต์ที่ทำงานในแชตใหม่', 'Engine that does the work in new chats')}<select name="engine">${options(engines, settings.engine)}</select></label>`
-      + `<p class="comment">${tr('เครื่องยนต์คือส่วนที่คุยกับโมเดล แก้ไฟล์ และรันคำสั่ง เครื่องยนต์ของ Kit ยังอยู่ระหว่างทดลอง ทำได้เหมือนกันแต่ผ่านงานจริงมาน้อยกว่า แชตเดิมใช้เครื่องยนต์เดิมต่อ และสลับทีละแชตได้จากปุ่มข้างชื่อแชต', 'The engine talks to the model, edits files and runs commands. Kit’s own one is still on trial: it does the same things, but has done less real work. Older chats stay with theirs; you can change that for each chat with the button beside its name')}</p>`
-      + check('webSearch', settings.webSearch, tr('ค้นเว็บได้', 'Search the web'), tr('AI ค้นเองเมื่อต้องใช้ข้อมูลใหม่ ครั้งละราว $0.006 ผ่าน OpenRouter จึงต้องมีคีย์ OpenRouter แม้จะคุยกับโมเดลของเจ้าอื่น', 'The AI searches when it needs news. About $0.006 each time through OpenRouter, so it needs an OpenRouter key even when you talk to a model of another provider'))
+    const at = fresh(check('webSearch', settings.webSearch, tr('ค้นเว็บได้', 'Search the web'), tr('AI ค้นเองเมื่อต้องใช้ข้อมูลใหม่ ครั้งละราว $0.006 ผ่าน OpenRouter จึงต้องมีคีย์ OpenRouter แม้จะคุยกับโมเดลของเจ้าอื่น', 'The AI searches when it needs news. About $0.006 each time through OpenRouter, so it needs an OpenRouter key even when you talk to a model of another provider'))
       + check('pictures', settings.pictures, tr('สร้างและแก้รูปได้', 'Make and edit pictures'), tr('เมื่อคุณขอรูป AI สร้างผ่าน OpenRouter และแสดงในแชต ในโปรเจ็คบันทึกเป็นไฟล์ให้ด้วย ส่วนรูปตัวอย่างในคลังของ Kit ใช้ได้ฟรีเสมอ', 'When you ask for a picture, the AI makes it through OpenRouter and shows it in the chat; in a project it is also saved as a file. The sample pictures that come with Kit are always free'))
       + `<label>${tr('โมเดลที่สร้างรูป', 'Model that makes pictures')}<select name="drawer">${options(drawers.map((d): [string, string] => [d.id, `${d.name} · ${d.about}`]), settings.drawer || drawers[0].id)}</select></label>`
       + `<h3>${tr('ตรวจงาน', 'Checking the work')}</h3><label>${tr('โมเดลที่ตรวจเมื่อกดปุ่ม “ตรวจงาน”', 'Model that checks when you click “Check the work”')}<select name="reviewer">${options(reviewers, settings.reviewer)}</select></label>`
@@ -331,7 +338,7 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
     });
     at.querySelector<HTMLElement>('[data-open]')!.onclick = () => run(call('openPath', {path: a.home, how: 'folder'}));
   };
-  const draw: Record<Section, () => void | Promise<void>> = {general, providers: () => providers(), mcp: () => mcp().then(checkAll), tools, costs, backup, about};
+  const draw: Record<Section, () => void | Promise<void>> = {general, engine, providers: () => providers(), mcp: () => mcp().then(checkAll), tools, costs, backup, about};
 
   box.addEventListener('click', e => {
     const target = e.target as Element;

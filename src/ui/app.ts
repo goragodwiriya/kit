@@ -1,11 +1,11 @@
 /** The window: the list of chats, the chat that is open, and the box to write in */
-import type {Attachment, Bridge, ChatRow, FolderLook, Left, Live, Message, Mode, Model, News, Project, Provider, Reply, Settings, State} from '../shared/types.ts';
+import type {Attachment, Bridge, ChatRow, EngineName, FolderLook, Left, Live, Message, Mode, Model, News, Project, Provider, Reply, Settings, State} from '../shared/types.ts';
 import {attachedHtml, blocksOf, draw} from './blocks.ts';
 import {$, ask, confirm, esc, icon, toast, usd, type Icon} from './dom.ts';
 import {markdown} from './markdown.ts';
 import {Picker, partsOf} from './models.ts';
 import {previewBuild, previewFile, previewKind} from './preview.ts';
-import {bestOf, openSettings, type Section} from './settings.ts';
+import {ENGINES, bestOf, openSettings, type Section} from './settings.ts';
 import {Tools, type Tool} from './tools.ts';
 import {language, locale, many, tr} from '../shared/words.ts';
 
@@ -68,6 +68,7 @@ const input = $<HTMLTextAreaElement>('input');
 const log = $('log');
 const scroller = $('scroll');
 const modeSelect = $<HTMLSelectElement>('mode');
+const enginePick = $<HTMLSelectElement>('engine_of');
 
 const projectOf = (path: string): Project | undefined => state.projects.find(p => p.path === path);
 const nameOf = (path: string): string => projectOf(path)?.name || path.split(/[\\/]/).pop()!;
@@ -131,20 +132,26 @@ const drawList = (): void => {
   $('list').innerHTML = html;
   const row = state.chats.find(c => c.id === now.id);
   $('title').textContent = (now.project ? nameOf(now.project) + ' · ' : '') + (row ? row.title : tr('แชตใหม่', 'New chat'));
-  // Only who tries Kit's own engine has to know which one it is
-  $('engine_of').hidden = !row?.engine || (row.engine !== 'kit' && state.settings.engine !== 'kit');
-  $('engine_of').textContent = row?.engine === 'kit' ? tr('เครื่องยนต์ของ Kit · ทดลอง', 'Kit’s engine · trial') : 'Claude Code';
-  $('engine_of').title = tr('เครื่องยนต์ที่ทำงานในแชตนี้ กดเพื่อเปลี่ยน', 'The engine that does the work in this chat. Click to change it');
+  drawPick();
   drawFoot();
 };
-/** From the next question on */
-const changeEngine = async (): Promise<void> => {
-  const chat = state.chats.find(c => c.id === now.id);
-  if (!chat) return;
-  const kit = chat.engine !== 'kit';
-  const name = kit ? tr('เครื่องยนต์ของ Kit (ทดลอง)', 'Kit’s own engine (trial)') : 'Claude Code';
-  if (!await confirm(tr('เปลี่ยนเครื่องยนต์', 'Change the engine'), tr(`ตั้งแต่ข้อความหน้า ${name} จะทำงานในแชตนี้ต่อ มันได้อ่านข้อความที่คุยกันมา แต่ไม่เห็นไฟล์และผลคำสั่งที่เปิดไว้ จึงอาจต้องเปิดดูใหม่`, `From your next message on, ${name} goes on with this chat. It reads what was said, but not the files and outputs that were opened, so it may have to look again`), tr('เปลี่ยน', 'Change'))) return;
-  listed(await call('useEngine', {id: chat.id, engine: kit ? 'kit' : 'claude'}));
+/** What does the work in the open chat, or will do it in a new one */
+const drawPick = (): void => {
+  const row = state.chats.find(c => c.id === now.id);
+  enginePick.value = row?.engine || state.settings.engine;
+  enginePick.disabled = !!now.live;
+  enginePick.parentElement!.classList.toggle('is-kit', enginePick.value === 'kit');
+  enginePick.title = row?.engine ? tr('เครื่องยนต์ที่ทำงานในแชตนี้ เปลี่ยนแล้วมีผลตั้งแต่ข้อความหน้า', 'The engine that does the work in this chat. A change counts from your next message')
+    : tr('เครื่องยนต์ที่จะทำงานในแชตใหม่', 'The engine that does the work in new chats');
+};
+const changeEngine = async (engine: EngineName): Promise<void> => {
+  const row = state.chats.find(c => c.id === now.id);
+  if (!row?.engine) {
+    await saveSettings({engine});
+    if (!row) return;
+  }
+  listed(await call('useEngine', {id: row.id, engine}));
+  if (row.engine) toast(tr(`ตั้งแต่ข้อความหน้า ${ENGINES[engine]} ทำงานในแชตนี้ต่อ มันได้อ่านข้อความที่คุยกันมา แต่ไม่เห็นไฟล์และผลคำสั่งที่เปิดไว้`, `From your next message on ${ENGINES[engine]} does the work in this chat. It reads what was said, but not the files and outputs that were opened`));
 };
 const drawFoot = (): void => {
   const all = Object.values(state.spent);
@@ -174,7 +181,7 @@ const messageHtml = (m: Message, isLast: boolean): string => {
   }
   return `<div class="work"></div><div class="acts${isLast ? ' is-last' : ''}">${tool('copy', 'copy', tr('คัดลอก', 'Copy'))}${tool('save', 'download', tr('บันทึกเป็น PDF Word หรือ Markdown', 'Save as PDF, Word or Markdown'))}${isLast && !now.project ? tool('retry', 'refresh', tr('ตอบใหม่', 'Answer again')) : ''}`
     + (isLast && now.project && edited() ? `<button type="button" class="tool is-named" data-do="review" title="${esc(reviewTitle())}">${tr(`${icon('review')}ตรวจงาน`, `${icon('review')}Check the work`)}</button>` : '')
-    + `<span>${esc([m.model && modelName(m.model), m.cost ? '$' + m.cost.toFixed(m.cost < 0.01 ? 5 : 3) : ''].filter(Boolean).join(' · '))}</span></div>`;
+    + `<span>${esc([m.engine && ENGINES[m.engine], m.model && modelName(m.model), m.cost ? '$' + m.cost.toFixed(m.cost < 0.01 ? 5 : 3) : ''].filter(Boolean).join(' · '))}</span></div>`;
 };
 /** Whether files were changed after the last review */
 const edited = (): boolean => {
@@ -246,6 +253,7 @@ const drawLeft = (): void => {
 };
 const drawBox = (): void => {
   drawLeft();
+  drawPick();
   const project = projectOf(now.project);
   const working = !!now.live;
   drawSend();
@@ -839,7 +847,7 @@ const listen = (): void => {
   $('settings').onclick = () => settings();
   $('month').onclick = () => settings('costs');
   $('late').onclick = () => settings('backup');
-  $('engine_of').onclick = () => run(changeEngine());
+  enginePick.onchange = () => run(changeEngine(enginePick.value as EngineName).finally(drawPick));
   $('left').onclick = e => {
     const button = (e.target as Element).closest('button');
     if (!button) return;
