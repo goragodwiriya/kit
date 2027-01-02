@@ -20,6 +20,7 @@ import {keepFile, keepPicture, kindOf, picturesIn, withPictures} from './picture
 import {Projects, Refused, resolve, within} from './projects.ts';
 import {serverOf, type Servers} from './servers.ts';
 import {askServers, KEPT_MS, NO_GUIDANCE, openSkill, RULES_TOOL, rulesText, skillCalled, skillsOfServers, skillTool, type Guidance, type Met} from './guide.ts';
+import {LeftPrograms} from './left.ts';
 import {gitEnvironment, leavesSandbox, reachLocalhost, sandboxRules, sandboxWorks} from './sandbox.ts';
 import {Stock} from './stock.ts';
 import {tr} from '../../shared/words.ts';
@@ -103,6 +104,7 @@ export class Chats {
   readonly o: ChatsOptions;
   readonly projects: Projects;
   readonly sandbox = sandboxWorks();
+  readonly left: LeftPrograms;
   private readonly stock: Stock;
   private readonly chats = new Map<string, Chat>();
 
@@ -110,6 +112,7 @@ export class Chats {
     this.o = o;
     this.projects = new Projects(o.store, o.home);
     this.stock = new Stock(path.join(o.root, 'pictures'));
+    this.left = new LeftPrograms(o.store, o.engines, left => o.tell({type: 'left', left}));
     for (const folder of ['talk', 'files']) fs.mkdirSync(path.join(o.home, folder), {recursive: true, mode: 0o700});
   }
 
@@ -178,6 +181,7 @@ export class Chats {
     chat.forgetAll();
     this.chats.delete(id);
     this.o.store.removeChat(id);
+    await this.left.endOf(id);
   }
 
   /** Take a project off the list; its files and its chats stay */
@@ -190,6 +194,7 @@ export class Chats {
 
   async close(): Promise<void> {
     await Promise.all(this.running.map(c => c.stop()));
+    this.left.close();
   }
 
   /** What the relay tells: tag is that of Chat.run() */
@@ -781,6 +786,9 @@ class Chat {
         break;
       case 'mode':
         if (this.row.project) this.row.mode = event.mode;
+        break;
+      case 'left':
+        this.owner.left.add(this.row.id, memory.engine as EngineName, event.left);
         break;
       case 'summing':
         if (event.on || this.doing === 'compact') this.doing = event.on ? 'compact' : '';

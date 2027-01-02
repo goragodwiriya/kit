@@ -41,15 +41,23 @@ export const startBash = (line: string, options: SpawnOptions): ChildProcess => 
   return child;
 };
 
-/** Ids of what a bash on Windows has started and still runs. Windows loses sight of them, as the program between them is gone; bash does not */
-const groupOf = (child: ChildProcess): number[] => {
-  let leader = 0;
+/** The group of a program that start() began; 0 when it is not known, or there is none */
+export const leaderOf = (child: ChildProcess): number => {
+  if (!WINDOWS) return child.pid || 0;
   try {
-    leader = Number(fs.readFileSync(leaders.get(child) || '', 'utf8'));
-  } catch {} // it has not come that far
-  if (!leader) return [];
-  const line = `for d in /proc/[0-9]*; do g=; w=; read -r g < $d/pgid; [ "$g" = ${leader} ] && { read -r w < $d/winpid; echo $w; }; done 2>/dev/null`;
-  return (spawnSync(BASH, ['-c', line], {encoding: 'utf8', windowsHide: true, timeout: 5000}).stdout || '').split(/\s+/).filter(Boolean).map(Number);
+    return Number(fs.readFileSync(leaders.get(child) || '', 'utf8')) || 0;
+  } catch {
+    return 0; // it has not come that far
+  }
+};
+/**
+ * For a bash on Windows: prints the ids that Windows has for the programs of a group, but for its leader.
+ * Windows loses sight of what bash has started, as the program between them is gone; bash does not
+ */
+export const membersLine = (leader: string): string => `for d in /proc/[0-9]*; do g=; w=; read -r g < $d/pgid; [ "$g" = ${leader} ] && [ "$d" != /proc/${leader} ] && { read -r w < $d/winpid; echo $w; }; done 2>/dev/null`;
+const membersOf = (child: ChildProcess): number[] => {
+  const leader = leaderOf(child);
+  return leader ? (spawnSync(BASH, ['-c', membersLine(String(leader))], {encoding: 'utf8', windowsHide: true, timeout: 5000}).stdout || '').split(/\s+/).filter(Boolean).map(Number) : [];
 };
 
 /** With all that it started. On Windows there is no signal that a program could hear */
@@ -63,7 +71,7 @@ export const kill = (child: ChildProcess, signal: NodeJS.Signals): void => {
   }
   // Once more for what was started meanwhile
   for (let round = 0; round < 3; round++) {
-    const left = [...(!round && child.exitCode === null ? [child.pid] : []), ...groupOf(child)];
+    const left = [...(!round && child.exitCode === null ? [child.pid] : []), ...membersOf(child)];
     if (!left.length) return;
     spawnSync('taskkill', ['/t', '/f', ...left.flatMap(pid => ['/pid', String(pid)])], {windowsHide: true, stdio: 'ignore'});
   }

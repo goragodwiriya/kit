@@ -146,10 +146,25 @@ export type Event =
   | {type: 'unsummed'; short: boolean; error: string}
   /** The project wants this, and the engine cannot do it: names of hooks and of settings */
   | {type: 'ignored'; what: string[]}
+  /** A command has left programs running, where no sandbox ends them with it */
+  | {type: 'left'; left: LeftRunning}
   /** The model could not be asked, or a hook ended the answer; the text is for the person */
   | {type: 'trouble'; text: string}
   /** The question is answered, or that failed. When the person said more meanwhile, it goes on */
   | {type: 'answered'; ok: boolean; error: string};
+
+/** An id is given to another program later, so it counts only with the time when it began (ms) */
+export interface Program {
+  pid: number;
+  name: string;
+  since: number;
+}
+export interface LeftRunning {
+  command: string;
+  /** What the engine knows them by, beside their ids */
+  group: number;
+  programs: Program[];
+}
 
 export interface Result {
   failed: boolean;
@@ -185,6 +200,9 @@ export interface Engine {
   rewind: (job: Job, question: string, dry: boolean) => Promise<{ok: boolean; error: string; files: string[]; skipped: number}>;
   /** Starts the MCP servers to see what they can do; asks no model */
   check: (job: Pick<Job, 'folder' | 'servers' | 'relay' | 'env'>) => Promise<ServerState[]>;
+  /** For an engine that tells of programs left running: which of them still do, and ending them, which gives those that go on all the same */
+  still?: (left: LeftRunning) => Promise<Program[]>;
+  endLeft?: (left: LeftRunning) => Promise<Program[]>;
   /** The chat was deleted: nothing of it has to stay */
   forget?: (session: string) => void;
 }

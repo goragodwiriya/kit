@@ -247,6 +247,11 @@ input:not([type=checkbox], [type=radio]), textarea, dialog select {
   background: var(--ink);
   animation: pulse 1.4s infinite ease-in-out;
 }
+.dot.is-left {
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--muted);
+  animation: none;
+}
 .dot.is-ask {
   background: #ffb83d;
   animation: none;
@@ -897,6 +902,23 @@ dialog:has(.picture) {
   margin-bottom: .6rem;
   color: var(--muted);
   font-size: .88rem;
+}
+#left p {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  margin-bottom: .5rem;
+  color: var(--muted);
+  font-size: .88rem;
+}
+#left span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#left .dot, #left .btn {
+  flex: none;
+  margin: 0;
 }
 #engine progress {
   flex: 1 1 10rem;

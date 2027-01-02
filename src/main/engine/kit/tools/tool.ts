@@ -1,6 +1,6 @@
 /** What every tool of the engine is, and where it works */
 import {z} from 'zod';
-import type {Rule} from '../../engine.ts';
+import type {LeftRunning, Rule} from '../../engine.ts';
 import type {Hunk, Input} from '../../parts.ts';
 import type {Block} from '../model.ts';
 import type {Keeper, Talk} from '../session.ts';
@@ -50,6 +50,8 @@ export interface Place {
   env: Record<string, string | undefined>;
   /** Makes a picture smaller, null when that is not possible */
   shrink: (data: string) => Promise<string | null>;
+  /** A command has left programs running: the person has to see them */
+  left: (left: LeftRunning) => void;
 }
 
 const problemsOf = (error: z.ZodError): string => error.issues.slice(0, 5).map(i => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ');

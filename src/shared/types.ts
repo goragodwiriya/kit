@@ -287,6 +287,15 @@ export interface Settings {
   mcpFollow: Record<string, boolean>;
 }
 
+/** Programs that a command of the AI has left running in the background */
+export interface Left {
+  id: string;
+  chat: string;
+  command: string;
+  /** Their names and ids, for the person */
+  programs: string;
+}
+
 export interface State {
   /** There is a provider to talk to */
   ready: boolean;
@@ -299,6 +308,8 @@ export interface State {
   sandbox: boolean;
   backup: Backup;
   engine: Engine;
+  /** Of all chats */
+  left: Left[];
   platform: string;
 }
 
@@ -369,6 +380,7 @@ export type News =
   | {type: 'spent'; id: string; turn: string; usd: number; spent: Record<string, Spent>}
   | {type: 'backup'; backup: Backup}
   | {type: 'engine'; engine: Engine}
+  | {type: 'left'; left: Left[]}
   | {type: 'terminal'; project: string; data: string}
   | {type: 'terminalEnd'; project: string};
 
@@ -393,6 +405,8 @@ export interface Actions {
   retry: [{id: string; model: string; mode: Mode}, ChatRow];
   answer: [Reply & {id: string}, null];
   stop: [{id: string}, null];
+  /** Ends programs that the AI has left running */
+  endLeft: [{id: string}, null];
   rewind: [{id: string; turn: string; dry: boolean}, {files: string[]; skipped: number}];
   rename: [{id: string; title: string}, ChatRow];
   /** Another engine goes on with a chat: it reads what was said, but not what the steps gave */

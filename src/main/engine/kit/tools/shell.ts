@@ -8,8 +8,9 @@ import {rgPath} from '@vscode/ripgrep';
 import {z} from 'zod';
 import type {Job} from '../../engine.ts';
 import {within} from '../../projects.ts';
+import {leftBy} from '../background.ts';
 import {onlyLooks, ruleForCommand} from '../rules.ts';
-import {BASH, kill, noteFile, start, startBash} from '../shells.ts';
+import {BASH, kill, membersLine, noteFile, start, startBash} from '../shells.ts';
 import {short} from './files.ts';
 import {define, type Place, type Tool} from './tool.ts';
 
@@ -20,6 +21,10 @@ const USUAL_MS = 120_000;
 const LONGEST_MS = 600_000;
 /** Long outputs go here whole. The AI may read it without asking */
 export const OUTPUTS = path.join(WINDOWS ? fs.realpathSync.native(os.tmpdir()) : '/tmp', 'kit-output');
+const outputFile = (): string => {
+  fs.mkdirSync(OUTPUTS, {recursive: true, mode: 0o700});
+  return path.join(OUTPUTS, `${randomBytes(6).toString('hex')}.txt`);
+};
 
 // ---- The sandbox ----------------------------------------------------------------
 type Sandbox = typeof import('@anthropic-ai/sandbox-runtime')['SandboxManager'];
@@ -91,22 +96,38 @@ export class Cage {
 }
 
 // ---- Running ----------------------------------------------------------------------
+/** What a file holds, as far as it is kept */
+const startOf = (name: string): string => {
+  const file = fs.openSync(name, 'r');
+  try {
+    const all = Buffer.alloc(Math.min(fs.fstatSync(file).size, MAX_KEPT));
+    return all.subarray(0, fs.readSync(file, all, 0, all.length, 0)).toString();
+  } finally {
+    fs.closeSync(file);
+  }
+};
+/** A single & that puts something into the background */
+const BEHIND = /(^|[^&>|<\\])&(?![&>\d])/m;
+
 interface Ran {
   out: string;
   code: number | null;
   /** Its time was over */
   late: boolean;
 }
-const run = (begin: (options: SpawnOptions) => ChildProcess, o: {cwd: string; env: Place['env']; ms: number; signal: AbortSignal; waits: () => boolean}): Promise<Ran> => new Promise((resolve, reject) => {
-  const child = begin({cwd: o.cwd, env: o.env as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe']});
+/** into: a file for what it prints. What goes on in the background could not print any more when the engine, which listens, has ended */
+const run = (begin: (options: SpawnOptions) => ChildProcess, o: {cwd: string; env: Place['env']; ms: number; signal: AbortSignal; waits: () => boolean; into: string}): Promise<Ran> => new Promise((resolve, reject) => {
+  const file = o.into ? fs.openSync(o.into, 'w', 0o600) : null;
+  const child = begin({cwd: o.cwd, env: o.env as NodeJS.ProcessEnv, stdio: ['ignore', file ?? 'pipe', file ?? 'pipe']});
+  if (file !== null) fs.closeSync(file); // the command has its own
   const chunks: Buffer[] = [];
   let size = 0;
   const hear = (data: Buffer): void => {
     size += data.length;
     if (size < MAX_KEPT) chunks.push(data);
   };
-  child.stdout!.on('data', hear);
-  child.stderr!.on('data', hear);
+  child.stdout?.on('data', hear);
+  child.stderr?.on('data', hear);
   let done = false;
   let late = false;
   let left = o.ms;
@@ -133,14 +154,14 @@ const run = (begin: (options: SpawnOptions) => ChildProcess, o: {cwd: string; en
     done = true;
     end();
     if (stopped) kill(child, 'SIGKILL'); // what it started may not have listened
-    resolve({out: Buffer.concat(chunks).toString(), code, late});
+    resolve({out: o.into ? startOf(o.into) : Buffer.concat(chunks).toString(), code, late});
   };
   child.on('error', e => {
     end();
     reject(e);
   });
-  child.on('close', finish);
-  // A program that it left running in the background keeps the output open
+  if (!o.into) child.on('close', finish);
+  // A program that it left running in the background keeps the output open, and may still have something to say
   child.on('exit', code => setTimeout(() => finish(code), 300));
 });
 
@@ -154,25 +175,33 @@ export const shellTools = (place: Place, cage: Cage | null): Tool[] => {
     const left = noteFile();
     const ms = Math.min(timeout || USUAL_MS, LONGEST_MS);
     let ran: Ran;
+    let shell: ChildProcess;
+    const into = tool === 'Bash' && !inside && BEHIND.test(command) ? outputFile() : '';
     try {
-      const o = {cwd, env: place.env, ms, signal, waits: () => !!cage?.waits};
+      const o = {cwd, env: place.env, ms, signal, waits: () => !!cage?.waits, into};
       if (tool === 'PowerShell') {
-        const line = `[Console]::OutputEncoding=[Text.Encoding]::UTF8; try { ${command}\n } finally { (Get-Location).ProviderPath | Set-Content -Encoding utf8 -LiteralPath '${left.replaceAll("'", "''")}' }; exit $LASTEXITCODE`;
-        ran = await run(options => start('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(line, 'utf16le').toString('base64')], options), o);
+        const note = `'${left.replaceAll("'", "''")}'`;
+        // What it starts for itself goes on without it. Asking for that takes a moment, so only when there may be something
+        const began = /\b(start|saps)/i.test(command) ? `; Get-CimInstance Win32_Process -Filter "ParentProcessId=$PID and Name!='conhost.exe'" | ForEach-Object ProcessId | Add-Content -Encoding utf8 -LiteralPath ${note}` : '';
+        const line = `[Console]::OutputEncoding=[Text.Encoding]::UTF8; try { ${command}\n } finally { (Get-Location).ProviderPath | Set-Content -Encoding utf8 -LiteralPath ${note}${began} }; exit $LASTEXITCODE`;
+        ran = await run(options => (shell = start('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(line, 'utf16le').toString('base64')], options)), o);
       } else {
         // The command stays as it is, so that its own line numbers and quotes are right in what it says
-        const line = `exec 2>&1\ntrap 'pwd -P >| "${left}"' EXIT\n${command}`;
+        const line = `exec 2>&1\ntrap '${WINDOWS ? `{ set +eu; pwd -P; ${membersLine('$$')}; }` : 'pwd -P'} >| "${left}"' EXIT\n${command}`;
         const held = inside ? await inside.wrap(line, place.mode() === 'acceptEdits', signal) : line;
-        ran = await run(options => startBash(held, options), o);
+        ran = await run(options => (shell = startBash(held, options)), o);
       }
     } finally {
       await inside?.tidy();
     }
     const {out, code, late} = ran;
     let moved = '';
+    let pids: number[] = [];
     try {
-      const now = fs.readFileSync(left, 'utf8').replace(/^\uFEFF/, '').trim();
+      const note = fs.readFileSync(left, 'utf8').replace(/^\uFEFF/, '').trim();
       fs.rmSync(left, {force: true});
+      const now = WINDOWS ? note.split(/\r?\n/)[0] : note;
+      if (WINDOWS) pids = note.split(/\r?\n/).slice(1).map(Number).filter(n => n > 0);
       const place = WINDOWS ? path.resolve(now.replace(/^\/([a-z])(?=\/)/i, '$1:')) : now;
       const stays = within(fs.realpathSync.native(folder), place);
       if (stays && place !== cwd) session.note({cwd: place === fs.realpathSync.native(folder) ? '' : place});
@@ -181,14 +210,19 @@ export const shellTools = (place: Place, cage: Cage | null): Tool[] => {
     let whole = '';
     const text = out.replace(/\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07/g, '').replace(/^.*\r(?!\n)/gm, '').replace(/\s+$/, '');
     if (text.length > MAX_TEXT) {
-      fs.mkdirSync(OUTPUTS, {recursive: true, mode: 0o700});
-      whole = path.join(OUTPUTS, `${randomBytes(6).toString('hex')}.txt`);
+      whole = outputFile();
       fs.writeFileSync(whole, text, {mode: 0o600});
     }
     const said = short(text, MAX_TEXT, whole);
+    const running = inside || signal.aborted || late ? null : await leftBy(shell!, command, pids);
+    if (running) place.left(running);
+    else if (into) try {
+      fs.rmSync(into, {force: true, maxRetries: 3, retryDelay: 100});
+    } catch {} // Windows keeps what a program still holds
     if (signal.aborted) return {content: `${said}\n[The user stopped it.]`.trim(), failed: true};
     if (late) return {content: `${said}\n[Stopped after ${ms / 1000} seconds. Give a longer timeout, up to ${LONGEST_MS}, when it really needs more.]`.trim(), failed: true};
-    return {content: (said || (code ? '' : '(no output)')) + (code ? `${said ? '\n' : ''}[Exit code ${code}]` : '') + moved, failed: !!code};
+    const still = running ? `\n[Still running in the background: ${running.programs.map(p => `${p.name} (${p.pid})`).join(', ')}.${into ? ` What it prints goes to ${into}.` : ''} The user sees this, and can end it.]` : '';
+    return {content: (said || (code ? '' : '(no output)')) + (code ? `${said ? '\n' : ''}[Exit code ${code}]` : '') + still + moved, failed: !!code};
   };
   const shape = {
     command: z.string().min(1),
@@ -200,9 +234,10 @@ export const shellTools = (place: Place, cage: Cage | null): Tool[] => {
     always: input => ruleForCommand(tool, input.command, place.folder),
     run: (input, {signal}) => perform(tool, input as Parameters<typeof perform>[1], signal)
   });
-  const how = 'Gives what it prints, and its exit code when that is not 0. The next command starts in the folder where this one ended; variables are not kept. Nobody can type into it: use the flags that make a program ask nothing. Put paths with blanks in quotes. To read, search and change files use the tools for that, not cat, grep, find or sed. What you start in the background with & ends with the command.';
+  const how = 'Gives what it prints, and its exit code when that is not 0. The next command starts in the folder where this one ended; variables are not kept. Nobody can type into it: use the flags that make a program ask nothing. Put paths with blanks in quotes. To read, search and change files use the tools for that, not cat, grep, find or sed.';
+  const background = `What you start in the background with & ${cage ? 'ends with the command. Outside of the sandbox it ' : ''}goes on running, and the user sees that: end it yourself when only you needed it.`;
   return [
-    ...(BASH ? [make('Bash', `Runs a command in bash. ${how}`)] : []),
-    ...(WINDOWS ? [make('PowerShell', `Runs a command in Windows PowerShell. ${how}`)] : [])
+    ...(BASH ? [make('Bash', `Runs a command in bash. ${how} ${background}`)] : []),
+    ...(WINDOWS ? [make('PowerShell', `Runs a command in Windows PowerShell. ${how} What you start with Start-Process goes on running, and the user sees that: end it yourself when only you needed it.`)] : [])
   ];
 };

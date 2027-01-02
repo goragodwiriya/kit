@@ -1,5 +1,5 @@
 /** The window: the list of chats, the chat that is open, and the box to write in */
-import type {Attachment, Bridge, ChatRow, FolderLook, Live, Message, Mode, Model, News, Project, Provider, Reply, Settings, State} from '../shared/types.ts';
+import type {Attachment, Bridge, ChatRow, FolderLook, Left, Live, Message, Mode, Model, News, Project, Provider, Reply, Settings, State} from '../shared/types.ts';
 import {attachedHtml, blocksOf, draw} from './blocks.ts';
 import {$, ask, confirm, esc, icon, toast, usd, type Icon} from './dom.ts';
 import {markdown} from './markdown.ts';
@@ -84,13 +84,19 @@ const groupOf = (value: string): string => {
   const days = (new Date().setHours(0, 0, 0, 0) - +new Date(value)) / 86400000;
   return days <= 0 ? tr('วันนี้', 'Today') : days <= 1 ? tr('เมื่อวาน', 'Yesterday') : days <= 7 ? tr('7 วันที่ผ่านมา', 'Last 7 days') : tr('เก่ากว่านั้น', 'Older');
 };
+/** Programs that the AI has left running are shown in their chat, and it is marked in the list */
+const leftIn = (chat: string): Left[] => state.left.filter(l => l.chat === chat);
+const dotHtml = (c: ChatRow): string => {
+  const what = c.state || (leftIn(c.id).length ? 'left' : '');
+  return what && `<i class="dot is-${what}" title="${what === 'ask' ? tr('รอคำตอบจากคุณ', 'Waits for your answer') : what === 'run' ? tr('กำลังทำงาน', 'Working') : tr('มีโปรแกรมที่ AI เปิดทิ้งไว้', 'The AI has left a program running')}"></i>`;
+};
 const itemHtml = (c: ChatRow): string => `<div class="item${c.id === now.id ? ' is-active' : ''}${c.project ? ' is-in' : ''}" data-id="${c.id}">`
-  + `<button type="button" class="name" data-do="open" title="${esc(c.title)}">${c.state ? `<i class="dot is-${c.state}" title="${c.state === 'ask' ? tr('รอคำตอบจากคุณ', 'Waits for your answer') : tr('กำลังทำงาน', 'Working')}"></i>` : ''}${esc(c.title)}</button>`
+  + `<button type="button" class="name" data-do="open" title="${esc(c.title)}">${dotHtml(c)}${esc(c.title)}</button>`
   + `<button type="button" class="tool" data-do="rename" title="${tr('เปลี่ยนชื่อ', 'Rename')}">${icon('pencil')}</button><button type="button" class="tool" data-do="remove" title="${tr('ลบ', 'Delete')}">${icon('trash')}</button></div>`;
 const projectHtml = (path: string, chats: ChatRow[]): string => {
   const open = unfolded.has(path) || !!found;
   const spent = state.spent[path];
-  const waits = !open && (chats.some(c => c.state === 'ask') ? 'ask' : chats.some(c => c.state) ? 'run' : '');
+  const waits = !open && (chats.some(c => c.state === 'ask') ? 'ask' : chats.some(c => c.state) ? 'run' : chats.some(c => leftIn(c.id).length) ? 'left' : '');
   return `<div class="item is-project${path === now.project && !now.id ? ' is-active' : ''}" data-path="${esc(path)}">`
     + `<button type="button" class="tool fold" data-do="fold" aria-expanded="${open}" title="${tr(`แชตของ ${esc(nameOf(path))}`, `Chats of ${esc(nameOf(path))}`)}">${icon('chevron')}</button>`
     + `<button type="button" class="name" data-do="project" title="${esc(path)}">${waits ? `<i class="dot is-${waits}"></i>` : ''}${esc(nameOf(path))}</button>`
@@ -233,7 +239,13 @@ const drawSend = (): void => {
   send.disabled = empty || !!reading.length;
   send.title = now.live ? tr('ส่งให้ AI อ่านระหว่างทำงาน (Enter)', 'Send it to the AI while it works (Enter)') : tr('ส่ง (Enter)', 'Send (Enter)');
 };
+const drawLeft = (): void => {
+  const list = leftIn(now.id);
+  $('left').hidden = !list.length;
+  $('left').innerHTML = list.map(l => `<p><i class="dot is-left"></i><span title="${esc(`${l.command}\n${l.programs}`)}">${tr('ยังรันอยู่เบื้องหลัง', 'Still runs in the background')}: <code>${esc(l.command.replace(/\s+/g, ' '))}</code></span><button type="button" class="btn" data-end="${l.id}">${tr('ปิดโปรแกรม', 'End it')}</button></p>`).join('');
+};
 const drawBox = (): void => {
+  drawLeft();
   const project = projectOf(now.project);
   const working = !!now.live;
   drawSend();
@@ -438,6 +450,10 @@ kit.listen((news: News) => {
   } else if (news.type === 'engine') {
     state.engine = news.engine;
     drawEngine();
+  } else if (news.type === 'left') {
+    state.left = news.left;
+    drawLeft();
+    drawList();
   } else if (news.type === 'chat') {
     listed(news.chat);
   } else if (news.type === 'spent') {
@@ -824,6 +840,12 @@ const listen = (): void => {
   $('month').onclick = () => settings('costs');
   $('late').onclick = () => settings('backup');
   $('engine_of').onclick = () => run(changeEngine());
+  $('left').onclick = e => {
+    const button = (e.target as Element).closest('button');
+    if (!button) return;
+    button.disabled = true;
+    run(call('endLeft', {id: button.dataset.end!}).finally(drawLeft));
+  };
   $('engine').onclick = e => (e.target as Element).closest('button') && run(call('getEngine', null));
   $('save_chat').onclick = () => run(saveFile(state.chats.find(c => c.id === now.id)?.title || tr('แชต', 'Chat'), now.messages));
   $('open_code').onclick = () => run(call('openPath', {path: now.project, how: 'code'}));

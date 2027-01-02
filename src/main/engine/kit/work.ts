@@ -363,7 +363,7 @@ export class Work {
     const {job} = this;
     return {
       folder: job.folder, project: job.project, session: talk, keeper: this.keeper, mode: () => this.mode, closed: this.closed, env: this.settings.env,
-      reads: job.reads && [...job.reads, OUTPUTS], shrink: data => this.link.call('shrink', data)
+      reads: job.reads && [...job.reads, OUTPUTS], shrink: data => this.link.call('shrink', data), left: left => this.link.tell({type: 'left', left})
     };
   }
 

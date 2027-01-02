@@ -5,6 +5,7 @@ import {fork} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import type {ServerState} from '../../../shared/types.ts';
 import type {Engine, Event, Host, Job, Said, Turn} from '../engine.ts';
+import {endLeft, still} from './background.ts';
 import {startServers} from './mcp.ts';
 import {forget, rewind} from './session.ts';
 import {parser, schemaOf} from './tools/tool.ts';
@@ -25,6 +26,8 @@ export interface KitEngineOptions {
 
 export class KitEngine implements Engine {
   readonly fullAt = fullAt;
+  readonly still = still;
+  readonly endLeft = endLeft;
   private readonly home: string;
   private readonly shrink: NonNullable<KitEngineOptions['shrink']>;
 

@@ -16,6 +16,7 @@ import {Git} from './git.ts';
 import {Chats} from './engine/chats.ts';
 import {ClaudeEngine} from './engine/claude/engine.ts';
 import {KitEngine} from './engine/kit/engine.ts';
+import {clip} from './engine/parts.ts';
 import {keepFile, sweepFiles} from './engine/pictures.ts';
 import {Refused, look, resolve} from './engine/projects.ts';
 import {Logins} from './engine/logins.ts';
@@ -209,11 +210,13 @@ const start = async (): Promise<void> => {
       made.show();
     });
     made.on('close', event => {
+      const leftNames = (): string => chats.left.shown.map(l => clip(l.command.replace(/\s+/g, ' '), 60)).join(', ');
       store.set('window', JSON.stringify({...made.getNormalBounds(), maximized: made.isMaximized()}));
       const lost = [
         chats.running.length ? tr(`AI ยังทำงานอยู่ ${chats.running.length} แชต งานจะหยุดกลางทาง เปิดมาแล้วสั่งให้ทำต่อได้`, `The AI is still working in ${many(chats.running.length, 'chat')}. The work stops halfway; you can tell it to go on later`) : '',
         unsaved ? tr(`มีไฟล์ที่แก้แล้วยังไม่ได้บันทึก ${unsaved} ไฟล์ การแก้จะหาย`, `${many(unsaved, 'edited file')} not saved: the changes are lost`) : '',
-        terminals.running.length ? tr(`เทอร์มินัลยังรันอยู่: ${terminals.running.join(', ')}`, `Still running in the terminal: ${terminals.running.join(', ')}`) : ''
+        terminals.running.length ? tr(`เทอร์มินัลยังรันอยู่: ${terminals.running.join(', ')}`, `Still running in the terminal: ${terminals.running.join(', ')}`) : '',
+        chats.left.shown.length ? tr(`โปรแกรมที่ AI เปิดทิ้งไว้จะรันต่อหลังปิด Kit: ${leftNames()} เปิด Kit อีกครั้งเพื่อปิดโปรแกรมได้`, `What the AI has left running goes on when Kit is closed: ${leftNames()}. Open Kit again to end it`) : ''
       ].filter(Boolean);
       if (lost.length && dialog.showMessageBoxSync(made, {type: 'question', message: tr('ปิด Kit เลยไหม', 'Close Kit?'), detail: lost.join('\n'), buttons: [tr('ยังไม่ปิด', 'Stay'), tr('ปิดเลย', 'Close')], defaultId: 0, cancelId: 0}) === 0) {
         event.preventDefault();
@@ -324,7 +327,7 @@ const start = async (): Promise<void> => {
   };
 
   const actions: {[A in Action]: (body: Actions[A][0]) => Actions[A][1] | Promise<Actions[A][1]>} = {
-    state: (): State => ({ready: providers.ready(store.settings().model), settings: store.settings(), projects: chats.projects.list(), chats: chats.list(), spent: store.spent(), sandbox: chats.sandbox, backup: backups.state, engine: claude.state, platform: process.platform}),
+    state: (): State => ({ready: providers.ready(store.settings().model), settings: store.settings(), projects: chats.projects.list(), chats: chats.list(), spent: store.spent(), sandbox: chats.sandbox, backup: backups.state, engine: claude.state, left: chats.left.shown, platform: process.platform}),
     open: ({id}) => chats.open(id),
     send: body => {
       ready(body.model);
@@ -337,6 +340,7 @@ const start = async (): Promise<void> => {
     },
     answer: ({id, ...reply}) => (chats.get(id).reply(reply), null),
     stop: async ({id}) => (await chats.get(id).stop(), null),
+    endLeft: async ({id}) => (await chats.left.end(id), null),
     rewind: ({id, ...body}) => chats.get(id).rewind(body),
     rename: ({id, title}) => chats.rename(id, title),
     useEngine: ({id, engine}) => chats.get(id).use(engine),
