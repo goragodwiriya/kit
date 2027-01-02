@@ -185,11 +185,13 @@ export class Chats {
   }
 
   /** Take a project off the list; its files and its chats stay */
-  removeProject(folder: string): void {
+  /** Its chats stay, but what they have left running would be seen nowhere */
+  async removeProject(folder: string): Promise<void> {
     if (this.running.some(c => c.row.project === folder)) {
       throw new Refused(tr('แชตของโปรเจ็คนี้ยังทำงานอยู่', 'A chat of this project is still working'));
     }
     this.o.store.removeProject(folder);
+    await Promise.all(this.list().filter(c => c.project === folder).map(c => this.left.endOf(c.id)));
   }
 
   async close(): Promise<void> {

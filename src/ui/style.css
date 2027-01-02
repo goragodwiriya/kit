@@ -208,7 +208,7 @@ input:not([type=checkbox], [type=radio]), textarea, dialog select {
   width: .9rem;
   height: .9rem;
 }
-.item .tool:not(.fold) {
+.item .tool:not(.fold, .is-kept) {
   display: none;
 }
 .item:is(:hover, :focus-within) .tool {
@@ -283,6 +283,7 @@ input:not([type=checkbox], [type=radio]), textarea, dialog select {
   flex-direction: column;
 }
 #top {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   gap: .25rem;
@@ -298,6 +299,28 @@ input:not([type=checkbox], [type=radio]), textarea, dialog select {
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+#new_here {
+  min-height: 1.9rem;
+  margin-right: .3rem;
+  padding: .1rem .65rem;
+  flex: none;
+  font-size: .88rem;
+}
+@container (max-width: 620px) {
+  #new_here {
+    min-height: 2rem;
+    padding: .1rem .45rem;
+    border-color: transparent;
+    background: none;
+  }
+  #new_here span {
+    display: none;
+  }
+}
+/* Outside of a project the list has the same button */
+body:not(.is-side-closed) #new_here:not(.is-inside) {
+  display: none;
 }
 #scroll {
   flex: 1;

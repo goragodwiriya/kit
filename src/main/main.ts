@@ -359,9 +359,9 @@ const start = async (): Promise<void> => {
       return {path: folder, name: path.basename(folder), ...look(folder), refused: chats.projects.refusal(folder), known: chats.projects.find(folder)?.name || ''};
     },
     saveProject: body => chats.projects.save(body),
-    removeProject: ({path: folder}) => {
+    removeProject: async ({path: folder}) => {
       if (terminals.busy(folder)) throw new Refused(tr(`เทอร์มินัลของโปรเจ็คนี้ยังรัน ${terminals.busy(folder)} อยู่`, `${terminals.busy(folder)} still runs in the terminal of this project`));
-      chats.removeProject(folder);
+      await chats.removeProject(folder);
       terminals.end(folder);
       return null;
     },

@@ -97,13 +97,14 @@ const itemHtml = (c: ChatRow): string => `<div class="item${c.id === now.id ? ' 
 const projectHtml = (path: string, chats: ChatRow[]): string => {
   const open = unfolded.has(path) || !!found;
   const spent = state.spent[path];
+  const known = !!projectOf(path);
   const waits = !open && (chats.some(c => c.state === 'ask') ? 'ask' : chats.some(c => c.state) ? 'run' : chats.some(c => leftIn(c.id).length) ? 'left' : '');
   return `<div class="item is-project${path === now.project && !now.id ? ' is-active' : ''}" data-path="${esc(path)}">`
     + `<button type="button" class="tool fold" data-do="fold" aria-expanded="${open}" title="${tr(`แชตของ ${esc(nameOf(path))}`, `Chats of ${esc(nameOf(path))}`)}">${icon('chevron')}</button>`
-    + `<button type="button" class="name" data-do="project" title="${esc(path)}">${waits ? `<i class="dot is-${waits}"></i>` : ''}${esc(nameOf(path))}</button>`
+    + `<button type="button" class="name" data-do="${known ? 'project' : 'fold'}" title="${esc(path)}">${waits ? `<i class="dot is-${waits}"></i>` : ''}${esc(nameOf(path))}</button>`
     + (spent?.total ? `<span class="spent" title="${tr(`เดือนนี้ ${usd(spent.month)} · ทั้งหมด ${usd(spent.total)}`, `This month ${usd(spent.month)} · in all ${usd(spent.total)}`)}">${usd(spent.total)}</span>` : '')
-    + `<button type="button" class="tool" data-do="project" title="${tr('แชตใหม่ในโปรเจ็คนี้', 'New chat in this project')}">${icon('plus')}</button>`
-    + (projectOf(path) ? `<button type="button" class="tool" data-do="settings" title="${tr('ตั้งค่าโปรเจ็ค', 'Project settings')}">${icon('settings')}</button>` : '') + '</div>'
+    + (known ? `<button type="button" class="tool" data-do="settings" title="${tr('ตั้งค่าโปรเจ็ค', 'Project settings')}">${icon('settings')}</button><button type="button" class="tool is-kept" data-do="project" title="${tr('แชตใหม่ในโปรเจ็คนี้', 'New chat in this project')}">${icon('plus')}</button>`
+      : `<button type="button" class="tool is-kept" data-do="back" title="${tr('เพิ่มโปรเจ็คนี้กลับเข้ารายการ', 'Put this project back on the list')}">${icon('undo')}</button>`) + '</div>'
     + (open ? chats.map(itemHtml).join('') || `<p class="is-in">${tr('ยังไม่มีแชต', 'No chats yet')}</p>` : '');
 };
 /** Those on the list and those only a chat knows, the one with the latest chat first */
@@ -116,7 +117,8 @@ const projectPaths = (): string[] => {
 };
 const drawList = (): void => {
   const chats = found ? state.chats.filter(c => found!.has(c.id)) : state.chats;
-  const paths = projectPaths().filter(path => !found || chats.some(c => c.project === path));
+  // One that was removed from the list shows up only for a chat of it: when it is found, or open
+  const paths = projectPaths().filter(path => (found ? chats.some(c => c.project === path) : projectOf(path) || path === now.project));
   let html = found && !chats.length ? `<p>${tr('ไม่พบแชตที่มีคำนี้', 'No chat has these words')}</p>` : '';
   if (!found || paths.length) {
     html += `<h2>${tr(`โปรเจ็ค${found ? '' : `<button type="button" class="tool" data-do="add" title="เพิ่มโปรเจ็ค">${icon('plus')}</button>`}`, `Projects${found ? '' : `<button type="button" class="tool" data-do="add" title="Add a project">${icon('plus')}</button>`}`)}</h2>`
@@ -132,6 +134,12 @@ const drawList = (): void => {
   $('list').innerHTML = html;
   const row = state.chats.find(c => c.id === now.id);
   $('title').textContent = (now.project ? nameOf(now.project) + ' · ' : '') + (row ? row.title : tr('แชตใหม่', 'New chat'));
+  const inside = projectOf(now.project);
+  $('new').title = inside ? tr('แชตใหม่ที่ไม่ได้อยู่ในโปรเจ็ค', 'New chat outside a project') : 'Ctrl+N';
+  $('new_here').hidden = !now.id;
+  $('new_here').classList.toggle('is-inside', !!inside);
+  $('new_here').innerHTML = `${icon('plus')}<span>${inside ? tr('แชตใหม่ในโปรเจ็ค', 'New chat in the project') : tr('แชตใหม่', 'New chat')}</span>`;
+  $('new_here').title = `${inside ? tr(`แชตใหม่ใน ${inside.name}`, `New chat in ${inside.name}`) : tr('แชตใหม่', 'New chat')} (Ctrl+N)`;
   drawPick();
   drawFoot();
 };
@@ -520,6 +528,8 @@ const show = (chat: Chat): void => {
   input.focus();
 };
 const blank = (project = ''): void => show({id: '', project, mode: project ? projectOf(project)?.mode || 'default' : state.settings.mode, messages: [], live: null, error: ''});
+/** In the project that is open, if it still is on the list */
+const blankHere = (): void => blank(projectOf(now.project) ? now.project : '');
 let opening = '';
 const open = async (id: string): Promise<void> => {
   opening = id;
@@ -558,10 +568,11 @@ const editProject = async (project: Project | null, folder?: string): Promise<vo
     ready: (form, close) => form.querySelector('[data-extra]')?.addEventListener('click', () => {
       close(null);
       run((async () => {
-        if (!await confirm(tr('เอาออกจากรายการ', 'Remove from the list'), tr('เอาโปรเจ็คนี้ออกจากรายการหรือไม่ ไฟล์และแชตของโปรเจ็คยังอยู่ครบ', 'Remove this project from the list? Its files and chats stay.'), tr('เอาออก', 'Remove'))) return;
+        const runs = state.chats.some(c => c.project === path && leftIn(c.id).length) ? tr(' โปรแกรมที่ AI เปิดทิ้งไว้ในโปรเจ็คนี้จะถูกปิด', ' What the AI left running in it is ended.') : '';
+        if (!await confirm(tr('เอาออกจากรายการ', 'Remove from the list'), tr(`เอา ${nameOf(path)} ออกจากรายการหรือไม่ ไฟล์และแชตไม่ถูกลบ: แชตยังค้นเจอจากช่องค้นหา และกลับมาครบเมื่อเพิ่มโฟลเดอร์นี้อีกครั้ง${runs}`, `Remove ${nameOf(path)} from the list? Its files and chats are not deleted: the search still finds the chats, and they all come back when you add this folder again.${runs}`), tr('เอาออก', 'Remove'))) return;
         await call('removeProject', {path});
         state.projects = state.projects.filter(p => p.path !== path);
-        if (now.project === path && !now.id) blank();
+        if (now.project === path) blank();
         drawList();
         drawBox();
       })());
@@ -844,6 +855,7 @@ const listen = (): void => {
   if (Number(localStorage.getItem('panel'))) setWide(Number(localStorage.getItem('panel')));
   $('top').querySelectorAll<HTMLElement>('[data-tool]').forEach(b => (b.onclick = () => toggleTool(b.dataset.tool as Tool)));
   $('new').onclick = () => blank();
+  $('new_here').onclick = blankHere;
   $('settings').onclick = () => settings();
   $('month').onclick = () => settings('costs');
   $('late').onclick = () => settings('backup');
@@ -940,6 +952,7 @@ const listen = (): void => {
     if (what === 'add') run(editProject(null));
     else if (what === 'project') blank(path);
     else if (what === 'settings') run(editProject(projectOf(path)!));
+    else if (what === 'back') run(editProject(null, path));
     else if (what === 'fold') {
       if (!unfolded.delete(path)) unfolded.add(path);
       localStorage.setItem('unfolded', JSON.stringify([...unfolded]));
@@ -1014,7 +1027,7 @@ const listen = (): void => {
       else stop();
     } else if (e.ctrlKey && !e.altKey && !e.shiftKey && ['n', 'k', 'b', 'e', 'g', 'm', ','].includes(e.key.toLowerCase())) {
       e.preventDefault();
-      if (e.key === 'n') blank(now.project);
+      if (e.key === 'n') blankHere();
       else if (e.key === 'e') toggleTool('files');
       else if (e.key === 'g') toggleTool('git');
       else if (e.key === 'm') state.ready && picker.open();

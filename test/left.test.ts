@@ -72,6 +72,16 @@ test('it is no longer shown when it has ended by itself, and a deleted chat leav
   assert.deepEqual(alive(pids), []);
 });
 
+test('a project that leaves the list leaves nothing running, and its chats stay', async () => {
+  const {chat} = await leave('away', 'sleep 52 & echo up');
+  const pids = started('sleep 52');
+  assert.equal(pids.length, 1);
+  await chats.removeProject(chats.get(chat).row.project);
+  assert.deepEqual(chats.left.shown.filter(l => l.chat === chat), []);
+  assert.deepEqual(alive(pids), []);
+  assert.ok(chats.list().some(c => c.id === chat));
+});
+
 test('Kit finds it again when it starts, but takes no other program for it that has the same id now', async () => {
   const engines = {claude: chats.o.engines.claude, kit: new KitEngine({home: dir})};
   await leave('again', 'sleep 46 & echo up');

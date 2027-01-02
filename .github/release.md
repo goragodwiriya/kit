@@ -7,6 +7,8 @@
 - **Programs that the AI leaves running**, such as a web server, are shown above the message box with a button that ends them (with Kit's engine)
 - Write `@src/cart.js` or `@src` in a question, and the file or the list of files comes with it (with Kit's engine)
 - Below every answer you see which engine did it
+- A button above the chat starts a new one in the same project
+- Fixed: a project that you removed stayed on the list as long as it had chats. They are not deleted: the search finds them, and they come back when you add the folder again
 - Fixed: "don't ask again" in a new chat also counted in chats that you began later, until Kit was closed
 
 ## Install
@@ -36,6 +38,8 @@ To update from 0.5.0, install this version over it. Your chats and settings stay
 - **โปรแกรมที่ AI เปิดทิ้งไว้** เช่นเว็บเซิร์ฟเวอร์ แสดงเหนือช่องพิมพ์พร้อมปุ่มปิด (เมื่อใช้เครื่องยนต์ของ Kit)
 - พิมพ์ `@src/cart.js` หรือ `@src` ในคำถาม แล้วไฟล์หรือรายชื่อไฟล์จะไปกับคำถามเลย (เมื่อใช้เครื่องยนต์ของ Kit)
 - ใต้ทุกคำตอบบอกว่าเครื่องยนต์ตัวไหนทำ
+- ปุ่มเหนือแชตเริ่มแชตใหม่ในโปรเจ็คเดิมได้เลย
+- แก้แล้ว: โปรเจ็คที่เอาออกยังค้างในรายการตราบใดที่มีแชต · แชตไม่ถูกลบ ค้นเจอจากช่องค้นหา และกลับมาเมื่อเพิ่มโฟลเดอร์นั้นอีกครั้ง
 - แก้แล้ว: "ไม่ต้องถามอีก" ในแชตใหม่ติดไปถึงแชตที่เริ่มทีหลัง จนกว่าจะปิด Kit
 
 ### ติดตั้ง
