@@ -128,7 +128,7 @@ test('settings: another provider, MCP servers, tools, costs', async () => {
   await shot('14-tools');
   await page.click('[data-section=costs]');
   await page.waitForFunction(() => /Test Model/.test(document.querySelector('.section')!.textContent!));
-  assert.match(await page.textContent('.section') || '', /ธันวาคม|\d{4}[\s\S]+ร้านค้า/);
+  assert.ok((await page.textContent('.section'))!.includes(new Date().toLocaleDateString('th-TH', {month: 'long'})));
   await shot('15-costs');
   await page.click('[data-section=about]');
   await page.waitForSelector('.helpers');
