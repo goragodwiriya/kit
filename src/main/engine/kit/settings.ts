@@ -2,14 +2,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawn} from 'node:child_process';
 import type {Mode} from '../../../shared/types.ts';
 import type {Rule} from '../engine.ts';
 import {within} from '../projects.ts';
-import {commandsIn, fileFits, ruleFits, ruleOf} from './rules.ts';
-import {BASH, kill} from './shells.ts';
+import {commandsIn, fileFits, ruleFits, ruleOf, slashes} from './rules.ts';
+import {BASH, kill, start, startBash} from './shells.ts';
 
-const WINDOWS = process.platform === 'win32';
 
 const read = (file: string): string => {
   try {
@@ -95,7 +93,7 @@ const COMMANDS = /^```!\s*\n([\s\S]*?)\n?^```[ \t]*$|(?<=^|\s)!`([^`\n]+)`/gm;
 
 export const openSkill = ({file}: Skill, words: string, {folder, session}: {folder: string; session: string}): Opened => {
   const {head, body} = withHead(read(file));
-  const slashes = (where: string): string => (WINDOWS ? where.replaceAll('\\', '/') : where); // bash takes \ for something else
+  // With slashes, as bash takes a backslash for something else
   const places: Record<string, string> = {CLAUDE_SKILL_DIR: slashes(path.dirname(file)), CLAUDE_PROJECT_DIR: slashes(folder), CLAUDE_SESSION_ID: session};
   const placed = (text: string): string => text.replace(/\$\{(\w+)\}/g, (all, name: string) => places[name] ?? all);
   const list = words.match(/"[^"]*"|'[^']*'|\S+/g)?.map(w => w.replace(/^(["'])(.*)\1$/, '$2')) || [];
@@ -390,14 +388,13 @@ export class Settings {
     return said;
   }
 
-  /** A command gets a group of its own, so that what it started ends with it when its time is over */
   private one({command, args}: Handler, ms: number, input: string, signal?: AbortSignal): Promise<{code: number; out: string; err: string}> {
     return new Promise(resolve => {
       const env = {...this.env, CLAUDE_PROJECT_DIR: this.folder} as NodeJS.ProcessEnv;
       const placed = (text: string): string => text.replaceAll('${CLAUDE_PROJECT_DIR}', this.folder);
-      const common = {cwd: this.folder, env, detached: !WINDOWS, windowsHide: true};
-      const [program, ...rest] = Array.isArray(args) ? [command!, ...args.map(String)].map(placed) : BASH ? [BASH, '-c', command!] : ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command!];
-      const child = spawn(program, rest, common);
+      const options = {cwd: this.folder, env};
+      const child = Array.isArray(args) ? start(placed(command!), args.map(a => placed(String(a))), options)
+        : BASH ? startBash(command!, options) : start('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command!], options);
       let out = '';
       let err = '';
       const done = (code: number, why = ''): void => {
@@ -412,14 +409,14 @@ export class Settings {
       };
       const stop = (): void => end('Stopped.');
       const clock = setTimeout(() => end(`The hook took longer than ${ms / 1000} seconds: ${command}`), ms);
-      child.stdout.on('data', data => {
+      child.stdout!.on('data', data => {
         out = (out + data).slice(0, 100000);
       });
-      child.stderr.on('data', data => {
+      child.stderr!.on('data', data => {
         err = (err + data).slice(0, 10000);
       });
-      child.stdin.on('error', () => {});
-      child.stdin.end(input);
+      child.stdin!.on('error', () => {});
+      child.stdin!.end(input);
       child.on('error', e => done(1, e.message));
       child.on('close', code => done(code ?? 1));
       child.on('exit', code => setTimeout(() => done(code ?? 1), 300)); // what it left running keeps the output open

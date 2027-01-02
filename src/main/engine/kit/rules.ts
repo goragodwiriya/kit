@@ -13,7 +13,7 @@ const WINDOWS = process.platform === 'win32';
 /** ** any folders, * and ? within a name */
 const globRegex = (glob: string): RegExp => new RegExp('^' + glob.replace(/\*\*\/|\*\*|\*|\?|[.+^${}()|[\]\\]/g, sign => (
   sign === '**/' ? '(?:.*/)?' : sign === '**' ? '.*' : sign === '*' ? '[^/]*' : sign === '?' ? '[^/]' : '\\' + sign)) + '$', WINDOWS ? 'i' : '');
-const slashes = (file: string): string => (WINDOWS ? file.replaceAll('\\', '/') : file);
+export const slashes = (file: string): string => (WINDOWS ? file.replaceAll('\\', '/') : file);
 /** A folder stands for all that is in it */
 const fits = (glob: string, file: string): boolean => globRegex(slashes(glob)).test(slashes(file)) || globRegex(slashes(glob).replace(/\/+$/, '') + '/**').test(slashes(file));
 

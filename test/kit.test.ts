@@ -341,7 +341,7 @@ test('an engine that does not listen has to go, and its commands with it', async
 test('the engine is gone in the middle: the chat says so, and goes on with the next question', async () => {
   let killed = false;
   const workers = (): string => (WINDOWS
-    ? execFileSync('powershell.exe', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${process.pid}' | Where-Object CommandLine -match 'kit.worker' | ForEach-Object ProcessId`], {encoding: 'utf8'})
+    ? execFileSync('powershell.exe', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid} and Name='node.exe'" | Where-Object CommandLine -match 'kit.worker' | ForEach-Object ProcessId`], {encoding: 'utf8'})
     : execFileSync('pgrep', ['-P', String(process.pid), '-f', 'kit/worker'], {encoding: 'utf8'}));
   const {chat, done} = await talk({say: () => [{text: 'word '.repeat(400)}], live: id => {
     if (killed || !chats.get(id).live!.parts[0]?.text) return;

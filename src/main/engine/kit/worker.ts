@@ -1,5 +1,5 @@
 /** The process in which the engine works on one answer. It ends with it, or when Kit goes away */
-import {killAll} from './tools/shell.ts';
+import {killAll} from './shells.ts';
 import type {Down, Up} from './wire.ts';
 import {Inbox, Work} from './work.ts';
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {test} from 'node:test';
-import {chats, dir, model, play, project, put, servers, store, talk, told, use} from './chats.ts';
+import {alive, chats, dir, model, play, project, put, servers, started, store, talk, told, until, use} from './chats.ts';
 import {lastText, type Say} from './model.ts';
 
 const SETTINGS = '.claude/settings.json';
@@ -109,11 +109,18 @@ test('hooks that answer for the person: they allow and forbid, but not what Kit 
 test('a slow hook does not keep the person waiting, and whoever answers first decides', async () => {
   const folder = project('slow', 'default');
   const allow = says({hookSpecificOutput: {decision: {behavior: 'allow'}}});
-  put(folder, {[SETTINGS]: JSON.stringify({hooks: {PermissionRequest: [command(`sleep 20; ${allow}`)]}})});
+  put(folder, {[SETTINGS]: JSON.stringify({hooks: {PermissionRequest: [command(`sleep 43; ${allow}`)]}})});
   const began = Date.now();
-  const {asks} = await talk({project: folder, mode: 'default', say: play([write(folder)])});
+  let hook: number[] = [];
+  const {asks} = await talk({project: folder, mode: 'default', say: play([write(folder)]), reply: () => {
+    hook = started('sleep 43');
+    return {allow: true};
+  }});
   assert.equal(asks.length, 1);
   assert.ok(has(folder, 'n.txt') && Date.now() - began < 15000);
+  // Nobody waits for it any more, so it ends with the answer
+  assert.equal(hook.length, 1);
+  assert.ok(await until(() => !alive(hook).length, 5000), 'the hook still runs');
 });
 
 test('hooks at the start and the end, also of helpers', async () => {

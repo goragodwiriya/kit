@@ -3,13 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
-import {spawn, type ChildProcess} from 'node:child_process';
+import type {ChildProcess, SpawnOptions} from 'node:child_process';
 import {rgPath} from '@vscode/ripgrep';
 import {z} from 'zod';
 import type {Job} from '../../engine.ts';
 import {within} from '../../projects.ts';
 import {onlyLooks, ruleForCommand} from '../rules.ts';
-import {BASH, kill} from '../shells.ts';
+import {BASH, kill, noteFile, start, startBash} from '../shells.ts';
 import {short} from './files.ts';
 import {define, type Place, type Tool} from './tool.ts';
 
@@ -91,33 +91,22 @@ export class Cage {
 }
 
 // ---- Running ----------------------------------------------------------------------
-const running = new Set<ChildProcess>();
-/** For the notes that commands leave for the engine. A command that is stopped may still write one, so they go together */
-let notes = '';
-const notesFolder = (): string => (notes ||= fs.mkdtempSync(path.join(WINDOWS ? os.tmpdir() : '/tmp', 'kit-notes-')));
-/** What still runs when the engine ends, and what it left */
-export const killAll = (): void => {
-  running.forEach(child => kill(child, 'SIGKILL'));
-  if (notes) fs.rmSync(notes, {recursive: true, force: true});
-};
-
 interface Ran {
   out: string;
   code: number | null;
   /** Its time was over */
   late: boolean;
 }
-const run = (file: string, args: string[], o: {cwd: string; env: Place['env']; ms: number; signal: AbortSignal; waits: () => boolean}): Promise<Ran> => new Promise((resolve, reject) => {
-  const child = spawn(file, args, {cwd: o.cwd, env: o.env as NodeJS.ProcessEnv, detached: !WINDOWS, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe']});
-  running.add(child);
+const run = (begin: (options: SpawnOptions) => ChildProcess, o: {cwd: string; env: Place['env']; ms: number; signal: AbortSignal; waits: () => boolean}): Promise<Ran> => new Promise((resolve, reject) => {
+  const child = begin({cwd: o.cwd, env: o.env as NodeJS.ProcessEnv, stdio: ['ignore', 'pipe', 'pipe']});
   const chunks: Buffer[] = [];
   let size = 0;
   const hear = (data: Buffer): void => {
     size += data.length;
     if (size < MAX_KEPT) chunks.push(data);
   };
-  child.stdout.on('data', hear);
-  child.stderr.on('data', hear);
+  child.stdout!.on('data', hear);
+  child.stderr!.on('data', hear);
   let done = false;
   let late = false;
   let left = o.ms;
@@ -135,7 +124,6 @@ const run = (file: string, args: string[], o: {cwd: string; env: Place['env']; m
   };
   const end = (): void => {
     clearInterval(clock);
-    running.delete(child);
     o.signal.removeEventListener('abort', stop);
   };
   if (o.signal.aborted) stop();
@@ -163,18 +151,19 @@ export const shellTools = (place: Place, cage: Cage | null): Tool[] => {
     const cwd = session.state.cwd && fs.existsSync(session.state.cwd) ? session.state.cwd : folder;
     const inside = tool === 'Bash' && cage && !outside ? cage : null;
     // Where the next command starts
-    const left = path.join(notesFolder(), randomBytes(8).toString('hex'));
+    const left = noteFile();
     const ms = Math.min(timeout || USUAL_MS, LONGEST_MS);
     let ran: Ran;
     try {
       const o = {cwd, env: place.env, ms, signal, waits: () => !!cage?.waits};
       if (tool === 'PowerShell') {
         const line = `[Console]::OutputEncoding=[Text.Encoding]::UTF8; try { ${command}\n } finally { (Get-Location).ProviderPath | Set-Content -Encoding utf8 -LiteralPath '${left.replaceAll("'", "''")}' }; exit $LASTEXITCODE`;
-        ran = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(line, 'utf16le').toString('base64')], o);
+        ran = await run(options => start('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(line, 'utf16le').toString('base64')], options), o);
       } else {
         // The command stays as it is, so that its own line numbers and quotes are right in what it says
-        const line = `exec 2>&1\ntrap 'pwd -P >| ${WINDOWS ? left.replaceAll('\\', '/') : left}' EXIT\n${command}`;
-        ran = await run(BASH, ['-c', inside ? await inside.wrap(line, place.mode() === 'acceptEdits', signal) : line], o);
+        const line = `exec 2>&1\ntrap 'pwd -P >| "${left}"' EXIT\n${command}`;
+        const held = inside ? await inside.wrap(line, place.mode() === 'acceptEdits', signal) : line;
+        ran = await run(options => startBash(held, options), o);
       }
     } finally {
       await inside?.tidy();

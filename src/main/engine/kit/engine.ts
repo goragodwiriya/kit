@@ -11,6 +11,7 @@ import {parser, schemaOf} from './tools/tool.ts';
 import type {Call, Calls, Down, Up, WireJob} from './wire.ts';
 import {fullAt} from './work.ts';
 
+const WINDOWS = process.platform === 'win32';
 const CHECK_MS = 25_000;
 /** Beside the program when it is built, else the source itself */
 const WORKER = fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './worker.ts' : './worker.js', import.meta.url));
@@ -56,8 +57,10 @@ export class KitEngine implements Engine {
     child.on('error', e => hear({type: 'end', error: e.message}));
     child.on('exit', code => hear({type: 'end', error: signal.aborted ? '' : stderr.trim() || `The engine ended (${code})`}));
     const kill = (): void => {
-      child.kill();
-      setTimeout(() => child.kill('SIGKILL'), 1500).unref();
+      // It ends what it started before it goes. Windows has no signal for that, but it hears when Kit hangs up
+      if (!WINDOWS) child.kill();
+      else if (child.connected) child.disconnect();
+      setTimeout(() => child.kill('SIGKILL'), WINDOWS ? 8000 : 1500).unref();
     };
     if (signal.aborted) kill();
     signal.addEventListener('abort', kill, {once: true});
