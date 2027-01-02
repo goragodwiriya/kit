@@ -92,14 +92,20 @@ export class Cage {
 // ---- Running ----------------------------------------------------------------------
 const running = new Set<ChildProcess>();
 const kill = (child: ChildProcess, signal: NodeJS.Signals): void => {
-  if (child.pid === undefined || child.exitCode !== null) return;
-  if (WINDOWS) spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], {windowsHide: true, stdio: 'ignore'});
+  if (child.pid === undefined) return;
+  if (WINDOWS) child.exitCode === null && spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], {windowsHide: true, stdio: 'ignore'});
   else try {
     process.kill(-child.pid, signal);
   } catch {}
 };
-/** What still runs when the engine ends */
-export const killAll = (): void => running.forEach(child => kill(child, 'SIGKILL'));
+/** For the notes that commands leave for the engine. A command that is stopped may still write one, so they go together */
+let notes = '';
+const notesFolder = (): string => (notes ||= fs.mkdtempSync(path.join(WINDOWS ? os.tmpdir() : '/tmp', 'kit-notes-')));
+/** What still runs when the engine ends, and what it left */
+export const killAll = (): void => {
+  running.forEach(child => kill(child, 'SIGKILL'));
+  if (notes) fs.rmSync(notes, {recursive: true, force: true});
+};
 
 interface Ran {
   out: string;
@@ -118,6 +124,7 @@ const run = (file: string, args: string[], o: {cwd: string; env: Place['env']; m
   };
   child.stdout.on('data', hear);
   child.stderr.on('data', hear);
+  let done = false;
   let late = false;
   let left = o.ms;
   const clock = setInterval(() => {
@@ -126,9 +133,11 @@ const run = (file: string, args: string[], o: {cwd: string; env: Place['env']; m
     late = true;
     stop();
   }, 250);
+  let stopped = false;
   const stop = (): void => {
+    stopped = true;
     kill(child, 'SIGTERM');
-    setTimeout(() => kill(child, 'SIGKILL'), 2000).unref();
+    setTimeout(() => done || kill(child, 'SIGKILL'), 2000).unref();
   };
   const end = (): void => {
     clearInterval(clock);
@@ -137,11 +146,11 @@ const run = (file: string, args: string[], o: {cwd: string; env: Place['env']; m
   };
   if (o.signal.aborted) stop();
   o.signal.addEventListener('abort', stop, {once: true});
-  let done = false;
   const finish = (code: number | null): void => {
     if (done) return;
     done = true;
     end();
+    if (stopped) kill(child, 'SIGKILL'); // what it started may not have listened
     resolve({out: Buffer.concat(chunks).toString(), code, late});
   };
   child.on('error', e => {
@@ -164,7 +173,7 @@ export const shellTools = (place: Place, cage: Cage | null): Tool[] => {
     const cwd = session.state.cwd && fs.existsSync(session.state.cwd) ? session.state.cwd : folder;
     const inside = tool === 'Bash' && cage && !outside ? cage : null;
     // Where the next command starts
-    const left = path.join(WINDOWS ? os.tmpdir() : '/tmp', `kit-cwd-${randomBytes(8).toString('hex')}`);
+    const left = path.join(notesFolder(), randomBytes(8).toString('hex'));
     const ms = Math.min(timeout || USUAL_MS, LONGEST_MS);
     let ran: Ran;
     try {

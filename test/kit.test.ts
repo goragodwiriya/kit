@@ -304,15 +304,19 @@ test('what was thought goes back to the model that thought it, and what was read
 test('stopped in the middle of a command: it ends, and the next question knows of it', {skip: WINDOWS}, async () => {
   const folder = project('stops');
   let stopped = false;
-  const {chat, done} = await talk({project: folder, say: play([{text: 'I wait'}, use('Bash', {command: 'echo begun; sleep 41; echo never', description: 'x'})]), live: id => {
+  const {chat, done} = await talk({project: folder, say: play([{text: 'I wait'}, use('Bash', {command: 'trap -p EXIT; echo begun; sleep 41; echo never', description: 'x'})]), live: id => {
     if (stopped || !chats.get(id).live!.parts.some(p => p.kind === 'run')) return;
     stopped = true;
     setTimeout(() => void chats.get(id).stop(), 700);
   }});
   assert.equal(done.message!.cut, true);
-  assert.equal(execFileSync('sh', ['-c', 'pgrep -fc "sleep 4[1]" || true'], {encoding: 'utf8'}).trim(), '0');
+  const left = (): string => execFileSync('sh', ['-c', 'pgrep -fc "sleep 4[1]" || true'], {encoding: 'utf8'}).trim();
+  for (let i = 0; i < 30 && left() !== '0'; i++) await new Promise(resolve => setTimeout(resolve, 100)); // a busy computer takes a moment
+  assert.equal(left(), '0');
   await talk({chat, project: folder, text: 'go on', say: play()});
   assert.match(JSON.stringify(model.requests[0].messages), /I wait.+begun.+stopped it.+go on/);
+  const [notes] = /\/tmp\/kit-notes-\w+/.exec(JSON.stringify(model.requests[0].messages))!;
+  assert.ok(!fs.existsSync(notes));
 });
 
 test('the engine is gone in the middle: the chat says so, and goes on with the next question', {skip: WINDOWS}, async () => {
