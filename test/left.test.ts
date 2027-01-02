@@ -103,6 +103,13 @@ test('in the sandbox it ends with the command', {skip: process.platform !== 'lin
   assert.deepEqual(started('sleep 48'), []);
 });
 
+test('PowerShell: what goes wrong is told in words', {skip: !WINDOWS}, async () => {
+  await leave('errors', "Write-Error 'it is broken'; no-such-command; 'up'", 'PowerShell');
+  assert.match(told(0), /it is broken[\s\S]*no-such-command/);
+  assert.match(told(0), /^up\r?$/m);
+  assert.doesNotMatch(told(0), /CLIXML|<Objs/);
+});
+
 test('PowerShell: what it has started for itself', {skip: !WINDOWS}, async () => {
   await leave('power', "Start-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile','-Command','Start-Sleep 49'; 'up'", 'PowerShell');
   assert.match(told(0), /^up\s+\[Still running in the background: powershell \(\d+\)/);

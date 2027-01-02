@@ -183,8 +183,8 @@ export const shellTools = (place: Place, cage: Cage | null): Tool[] => {
         const note = `'${left.replaceAll("'", "''")}'`;
         // What it starts for itself goes on without it. Asking for that takes a moment, so only when there may be something
         const began = /\b(start|saps)/i.test(command) ? `; Get-CimInstance Win32_Process -Filter "ParentProcessId=$PID and Name!='conhost.exe'" | ForEach-Object ProcessId | Add-Content -Encoding utf8 -LiteralPath ${note}` : '';
-        const line = `[Console]::OutputEncoding=[Text.Encoding]::UTF8; try { ${command}\n } finally { (Get-Location).ProviderPath | Set-Content -Encoding utf8 -LiteralPath ${note}${began} }; exit $LASTEXITCODE`;
-        ran = await run(options => (shell = start('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(line, 'utf16le').toString('base64')], options)), o);
+        const line = `$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; try { ${command}\n } finally { (Get-Location).ProviderPath | Set-Content -Encoding utf8 -LiteralPath ${note}${began} }; exit $LASTEXITCODE`;
+        ran = await run(options => (shell = start('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-OutputFormat', 'Text', '-EncodedCommand', Buffer.from(line, 'utf16le').toString('base64')], options)), o);
       } else {
         // The command stays as it is, so that its own line numbers and quotes are right in what it says
         const line = `exec 2>&1\ntrap '${WINDOWS ? `{ set +eu; pwd -P; ${membersLine('$$')}; }` : 'pwd -P'} >| "${left}"' EXIT\n${command}`;
