@@ -1,11 +1,8 @@
 /** The MCP servers of one answer: what they can do, and calling it */
 import path from 'node:path';
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
-import {SSEClientTransport} from '@modelcontextprotocol/sdk/client/sse.js';
-import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
-import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import type {Transport} from '@modelcontextprotocol/sdk/shared/transport.js';
-import type {ServerState} from '../../../shared/types.ts';
+import type {ServerState, Skill} from '../../../shared/types.ts';
 import type {ServerConfig} from '../engine.ts';
 import type {Block} from './model.ts';
 import type {Output} from './tools/tool.ts';
@@ -49,10 +46,11 @@ export class McpServer {
     });
   }
 
-  private transport(folder: string): Transport {
+  private async transport(folder: string): Promise<Transport> {
     const {type, command, args = [], env, url, headers} = this.config;
     if (!url) {
       const expand = (text: string): string => text.replace(/\$\{(\w+)(?::-([^}]*))?\}/g, (_, name: string, other = '') => process.env[name] ?? other);
+      const {StdioClientTransport} = await import('@modelcontextprotocol/sdk/client/stdio.js');
       const transport = new StdioClientTransport({
         command: expand(command || ''), args: args.map(expand), cwd: folder, stderr: 'pipe',
         env: Object.fromEntries(Object.entries({...this.env, ...Object.fromEntries(Object.entries(env || {}).map(([k, v]) => [k, expand(v)]))}).filter((e): e is [string, string] => e[1] !== undefined))
@@ -63,13 +61,16 @@ export class McpServer {
       return transport;
     }
     const at = new URL(url);
-    return (type === 'sse' ? new SSEClientTransport(at, {requestInit: {headers}}) : new StreamableHTTPClientTransport(at, {requestInit: {headers}})) as Transport;
+    if (type === 'sse') return new (await import('@modelcontextprotocol/sdk/client/sse.js')).SSEClientTransport(at, {requestInit: {headers}});
+    return new (await import('@modelcontextprotocol/sdk/client/streamableHttp.js')).StreamableHTTPClientTransport(at, {requestInit: {headers}}) as Transport;
   }
 
   private async start(folder: string): Promise<void> {
+    // The library takes a third of a second to load, which Kit itself does not wait for when it opens
+    const {Client} = await import('@modelcontextprotocol/sdk/client/index.js');
     const client = new Client({name: 'Kit', version: '1'}, {capabilities: {}});
     this.client = client;
-    await client.connect(this.transport(folder), {timeout: START_MS});
+    await client.connect(await this.transport(folder), {timeout: START_MS});
     this.instructions = client.getInstructions()?.slice(0, 4000) || '';
     if (client.getServerCapabilities()?.tools) {
       let cursor: string | undefined;
@@ -96,6 +97,25 @@ export class McpServer {
     });
     if (!content.length && result.structuredContent) content.push({type: 'text', text: JSON.stringify(result.structuredContent)});
     return {content: content.length ? content : '(no answer)', failed: !!result.isError};
+  }
+
+  /** Its prompts: ways of working that it has written down */
+  async skills(): Promise<Skill[]> {
+    const {client, name: server} = this;
+    const found: Skill[] = [];
+    if (!client?.getServerCapabilities()?.prompts) return found;
+    let cursor: string | undefined;
+    do {
+      const page = await client.listPrompts({cursor}, {timeout: START_MS}).catch(() => ({prompts: [], nextCursor: undefined}));
+      found.push(...page.prompts.map((p): Skill => ({name: p.name, server, about: (p.description || p.title || p.name).slice(0, 600), takes: (p.arguments || []).map(a => a.name)})));
+      cursor = page.nextCursor;
+    } while (cursor);
+    return found;
+  }
+
+  async skill(name: string, values: Record<string, string>): Promise<string> {
+    const {messages} = await this.client!.getPrompt({name, arguments: values}, {timeout: START_MS});
+    return messages.flatMap(({content: c}) => (c.type === 'text' ? [c.text] : c.type === 'resource' && 'text' in c.resource ? [String(c.resource.text)] : [])).join('\n\n');
   }
 
   get shown(): ServerState {

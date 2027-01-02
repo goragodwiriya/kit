@@ -67,7 +67,8 @@ export const environment = (home: string, {env, relay}: Pick<Job, 'env' | 'relay
 });
 
 export const optionsOf = (job: Job, home: string, program: string | undefined): Options => {
-  const {project, mode, model, window, session, at, prompt, sandbox, reviewer} = job;
+  const {project, mode, model, window, session, at, guide, sandbox, reviewer} = job;
+  const prompt = [job.prompt, guide].filter(Boolean).join('\n\n');
   const small = window < SMALL_WINDOW;
   return {
     pathToClaudeCodeExecutable: program,
@@ -98,7 +99,7 @@ export const optionsOf = (job: Job, home: string, program: string | undefined): 
     strictMcpConfig: true,
     includePartialMessages: true,
     enableFileCheckpointing: project,
-    ...(reviewer ? {agents: {reviewer}} : {}),
+    ...(reviewer ? {agents: {reviewer: {...reviewer, prompt: [reviewer.prompt, guide].filter(Boolean).join('\n\n')}}} : {}),
     env: {
       ...environment(home, job),
       // Without these it never sums up a chat with a small model, and the chat ends when the model is full

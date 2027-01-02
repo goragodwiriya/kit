@@ -8,7 +8,7 @@ import {markdown} from './markdown.ts';
 import {many, tr} from '../shared/words.ts';
 
 const STATE = {run: '', ask: '', ok: icon('check'), error: icon('x'), denied: icon('ban'), stopped: icon('ban')};
-const DOING: Record<string, string> = {thinking: tr('กำลังคิด', 'Thinking'), compact: tr('แชตยาวแล้ว กำลังย่อส่วนต้นเป็นสรุป', 'The chat is long: its start is becoming a summary'), browser: tr('กำลังเตรียมเบราว์เซอร์สำหรับทดสอบ (ครั้งแรกดาวน์โหลดราว 120 MB)', 'Getting the browser for tests ready (the first time it downloads about 120 MB)')};
+const DOING: Record<string, string> = {thinking: tr('กำลังคิด', 'Thinking'), rules: tr('กำลังขอกฎและ skill จากเซิร์ฟเวอร์ MCP', 'Asking the MCP servers for rules and skills'), compact: tr('แชตยาวแล้ว กำลังย่อส่วนต้นเป็นสรุป', 'The chat is long: its start is becoming a summary'), browser: tr('กำลังเตรียมเบราว์เซอร์สำหรับทดสอบ (ครั้งแรกดาวน์โหลดราว 120 MB)', 'Getting the browser for tests ready (the first time it downloads about 120 MB)')};
 const dots = '<span class="dots"><i></i><i></i><i></i></span>';
 
 export const diffHtml = (lines: string[]): string => `<pre class="diff">${lines.map(l => `<span class="${l.startsWith('@@') || l.startsWith('… (') ? 'is-at' : l[0] === '+' ? 'is-add' : l[0] === '-' ? 'is-del' : ''}">${esc(l) || ' '}</span>`).join('')}</pre>`;

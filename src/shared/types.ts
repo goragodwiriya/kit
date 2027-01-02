@@ -189,6 +189,8 @@ export interface Server {
   on: boolean;
   /** Its tools may be used without asking, also those that change something */
   trusted: boolean;
+  /** Its rules come before the files with instructions, and the AI may open its skills by itself */
+  follows: boolean;
   /** The person signed in to it */
   login: boolean;
 }
@@ -199,6 +201,15 @@ export interface ServerState {
   state: 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled';
   error: string;
   tools: {name: string; reads: boolean}[];
+  skills?: Skill[];
+}
+/** A way of working that an MCP server has written down, called as /name */
+export interface Skill {
+  name: string;
+  server: string;
+  about: string;
+  /** Names of the values that it takes */
+  takes: string[];
 }
 
 export interface Costs {
@@ -272,6 +283,8 @@ export interface Settings {
   /** Names of MCP servers that are switched off, and of those that need no approval */
   mcpOff: string[];
   mcpTrust: string[];
+  /** Whose rules and skills are followed, by name. Those not in here: when they run on this computer or in the network of the person */
+  mcpFollow: Record<string, boolean>;
 }
 
 export interface State {

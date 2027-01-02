@@ -112,6 +112,13 @@ A model doesn't know what only your team knows. **[goragodwiriya/mcp](https://gi
 
 *Settings → MCP* takes programs on this computer and servers with a web address, or JSON from the guide of a server. Servers in `~/.claude.json` work right away. Tools that can change data are asked about until you let them run without asking. Servers that need you to sign in (OAuth, such as Notion and Linear) have a *Sign in* button that opens your browser. Services that don't let programs register themselves, such as GitHub, need an OAuth app and its Client ID, or a token in a header. Tokens are encrypted on this computer, renew themselves and never reach the AI.
 
+An MCP server can be the main source of rules, so that every project follows one set of rules that is changed in one place.
+
+- **Rules.** When a server has a read-only tool `project_context` that takes the name of the project folder as `project`, Kit calls it before the AI begins to answer and doesn't wait for the model to think of it. These rules come before files such as `CLAUDE.md`, and the answer shows them as its first step. A chat keeps them for up to an hour, then asks again. When they can't be had, you see it in the chat and the AI says so.
+- **Skills** are the prompts of a server. Type `/name` and what it is about, such as `/review src/cart.js`, or `/server:name` when two have the same name. The AI can also open one by itself when it fits the work. *Settings → MCP* lists them.
+
+Servers that run on this computer or in your own network are followed from the start. For others, switch on *Rules and skills for the work come from it* first, because the server is told the name of the project folder. Rules don't change what Kit asks you about. They work with both engines, but not in *Only chat*, which uses no MCP.
+
 Under *Settings → Tools of the AI*, turn web search (about $0.006 a time through OpenRouter, also when you chat with a model of another provider) and pictures on or off, choose the model that checks the work, and add websites that commands in the sandbox may reach.
 
 ## The panel beside the chat (projects only)

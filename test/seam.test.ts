@@ -8,7 +8,7 @@ import {structuredPatch} from 'diff';
 import {Chats} from '../src/main/engine/chats.ts';
 import type {Approval, Engine, Event, Host, Job, Said} from '../src/main/engine/engine.ts';
 import {Logins} from '../src/main/engine/logins.ts';
-import {Servers} from '../src/main/engine/servers.ts';
+import {claudeServers, Servers} from '../src/main/engine/servers.ts';
 import {Relay} from '../src/main/relay.ts';
 import {Store} from '../src/main/store.ts';
 import type {Ask, Mode, News, Reply} from '../src/shared/types.ts';
@@ -49,6 +49,7 @@ before(async () => {
   relay = new Relay({route: routeTo('http://127.0.0.1:9'), spent: () => {}, mcp: async () => {}});
   await relay.start();
   const secrets = {get: () => '', set: async () => {}};
+  store.saveSettings({mcpOff: Object.keys(claudeServers())}); // those of the person stay out of the tests
   chats = new Chats({
     home: path.join(dir, 'home'), store, relay, engines: {claude: engine, kit: other}, servers: new Servers(secrets, () => store.settings(), new Logins(secrets, () => {})), structuredPatch, tell: news => hear(news),
     about: () => ({window: 1000, images: true, tools: true}), root: path.join(import.meta.dirname, '..'), browser: async () => {}, draw: () => null, search: () => null

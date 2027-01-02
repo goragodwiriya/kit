@@ -106,7 +106,7 @@ export const searchTools = (place: Place, closed: string[]): Tool[] => {
       const root = stat.isDirectory() ? at : path.dirname(at);
       const around = (name: '-A' | '-B' | '-C'): string[] => (mode === 'content' && o[name] !== undefined ? [name, String(o[name])] : []);
       const lines = await ripgrep([
-        '--hidden', '--color=never', '--no-messages', '--glob', '!.git',
+        '--hidden', '--color=never', '--no-messages', '--engine=auto', '--glob', '!.git', // auto: also (?!...)
         ...(mode === 'content' ? ['--no-heading', '--with-filename', o['-n'] === false ? '--no-line-number' : '--line-number', '--max-columns=600', '--max-columns-preview'] : mode === 'count' ? ['--count', '--with-filename'] : ['--files-with-matches', '--sortr=modified']),
         ...(o['-i'] ? ['--ignore-case'] : []), ...(multiline ? ['--multiline', '--multiline-dotall'] : []), ...around('-A'), ...around('-B'), ...around('-C'),
         ...(names ? names.split(/[\s,]+(?![^{]*\})/).filter(Boolean).flatMap(n => ['--glob', n]) : []), ...(type ? ['--type', type] : []), ...without(closed, root), // the last one counts

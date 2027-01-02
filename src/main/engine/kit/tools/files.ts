@@ -84,8 +84,17 @@ const alwaysEdit = (place: Place, file: string): 'edits' | null => (within(resol
 
 // ---- Changing ---------------------------------------------------------------------
 const MISSING = 'Read it with the Read tool first';
-/** The text of a file that the model has read, and that nobody has changed since */
-const known = (place: Place, file: string): Text | null => {
+/** Whether all of it stands in what a tool gave in this chat, such as a command with cat */
+const printed = ({session}: Place, text: string): boolean => {
+  const whole = text.replaceAll('\r\n', '\n').trim();
+  const has = (content: string | Block[] | undefined): boolean => (typeof content === 'string' ? content.replaceAll('\r\n', '\n').includes(whole) : !!content?.some(b => has(b.text ?? b.content)));
+  return session.entries.some(e => e.role === 'user' && e.content.some(b => b.type === 'tool_result' && has(b.content)));
+};
+/**
+ * The text of a file that the model has read, and that nobody has changed since. part: what it wants to
+ * replace; who knows that letter for letter has seen enough of the file. whole: it knows all of the file
+ */
+const known = (place: Place, file: string, part = ''): Text & {whole: boolean} | null => {
   const now = fs.statSync(file, {throwIfNoEntry: false});
   if (!now) return null;
   if (!now.isFile()) throw new Error(`${file} is no file.`);
@@ -93,18 +102,19 @@ const known = (place: Place, file: string): Text | null => {
   const text = textOf(data);
   if (!text) throw new Error(`${file} is no text file.`);
   const seen = place.session.state.seen[file];
-  if (!seen && data.length) throw new Error(`You have not read ${file} yet. ${MISSING}, then change it.`);
-  if (seen && seen !== digest(data)) throw new Error(`${file} was changed since you read it, by the user, a command or a formatter. Read it again, then change it.`);
-  return text;
+  const whole = seen === digest(data) || !data.length || printed(place, text.text);
+  if (!whole && seen) throw new Error(`${file} was changed since you read it, by the user, a command or a formatter. Read it again, then change it.`);
+  if (!whole && !(part && text.text.replaceAll('\r\n', '\n').includes(part.replaceAll('\r\n', '\n')))) throw new Error(`You have not read ${file} yet. ${MISSING}, then change it.`);
+  return {...text, whole};
 };
 
-const save = (place: Place, file: string, old: Text | null, after: string): Output => {
+const save = (place: Place, file: string, old: Text & {whole?: boolean} | null, after: string): Output => {
   const kind = old || {encoding: 'utf-8' as const, bom: false};
   const data = dataOf(old?.crlf ? after.replace(/\r?\n/g, '\r\n') : after, kind);
   place.keeper.keep(file);
   fs.mkdirSync(path.dirname(file), {recursive: true});
   fs.writeFileSync(file, data);
-  place.session.note({seen: {[file]: digest(data)}});
+  if (old?.whole !== false) place.session.note({seen: {[file]: digest(data)}});
   const hunks: Hunk[] = old ? structuredPatch('a', 'b', old.text.replaceAll('\r\n', '\n'), after.replaceAll('\r\n', '\n'), '', '', {context: 3}).hunks : [];
   return {content: '', hunks, created: !old, written: after};
 };
@@ -222,7 +232,7 @@ export const filesTools = (place: Place): Tool[] => {
     }
   });
 
-  const edit = define('Edit', 'Replaces text in a file. old_string has to be exactly as in the file, with its indentation, without the numbers of the lines, and long enough that it is there only once; or set replace_all to change every place. Read the file before. Change only what has to change, and use several small edits rather than one that repeats much of the file. An empty old_string makes a new file.', {
+  const edit = define('Edit', 'Replaces text in a file. old_string has to be exactly as in the file, with its indentation, without the numbers of the lines, and long enough that it is there only once; or set replace_all to change every place. Look at the file before. Change only what has to change, and use several small edits rather than one that repeats much of the file. An empty old_string makes a new file.', {
     file_path: filePath,
     old_string: z.string().describe('The text to replace'),
     new_string: z.string().describe('What stands there after that'),
@@ -233,7 +243,7 @@ export const filesTools = (place: Place): Tool[] => {
     async run({file_path, old_string, new_string, replace_all}) {
       const file = placeOf(place, file_path);
       if (/\.ipynb$/i.test(file)) throw new Error('Use NotebookEdit for a notebook.');
-      const old = known(place, file);
+      const old = known(place, file, old_string);
       if (!old && old_string) throw new Error(`There is no ${file}.`);
       if (!old_string) {
         if (old?.text.trim()) throw new Error('The file is not empty: say with old_string what to replace.');
@@ -251,7 +261,7 @@ export const filesTools = (place: Place): Tool[] => {
     }
   });
 
-  const write = define('Write', 'Writes a whole file: a new one, or all of an old one, which you have to read before. Use Edit for changes in a file that exists. Make no files that nobody asked for, such as documents about what you did.', {
+  const write = define('Write', 'Writes a whole file: a new one, or all of an old one, which you have to have seen whole before. Use Edit for changes in a file that exists. Make no files that nobody asked for, such as documents about what you did.', {
     file_path: filePath,
     content: z.string().describe('All that is in the file then')
   }, {

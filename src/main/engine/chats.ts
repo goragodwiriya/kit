@@ -19,6 +19,7 @@ import {OWN_NAMES, PRIVATE_FILES, SECRET_FILES, SHELLS, clip, describe, finishPa
 import {keepFile, keepPicture, kindOf, picturesIn, withPictures} from './pictures.ts';
 import {Projects, Refused, resolve, within} from './projects.ts';
 import {serverOf, type Servers} from './servers.ts';
+import {askServers, KEPT_MS, NO_GUIDANCE, openSkill, RULES_TOOL, rulesText, skillCalled, skillsOfServers, skillTool, type Guidance, type Met} from './guide.ts';
 import {gitEnvironment, leavesSandbox, reachLocalhost, sandboxRules, sandboxWorks} from './sandbox.ts';
 import {Stock} from './stock.ts';
 import {tr} from '../../shared/words.ts';
@@ -49,7 +50,7 @@ Before you act on a request that can be understood in clearly different ways, as
 Do not run a command again whose output you already have.
 To show the user a picture of this computer, write ![title](/path/to/picture.png) in your text.
 Only when the user asks for a review: call the agent "reviewer" once, with the task as the user wrote it and the names of all files that changed. Check in the code what it reports, fix what is really wrong, and tell the user what it found, what you fixed and what you left and why.
-Files that hold passwords and keys (settings/database.php, settings/config.php, .env, .vscode/sftp.json) are closed to you: do not work around that.
+Files that hold passwords and keys (settings/database.php, settings/config.php, .env, .vscode/sftp.json) are closed to you: do not work around that. grep -r and rg in a command are refused because they would print those: search folders with Grep.
 ${ABOUT_DATA}`;
 const DOCUMENTS_PROMPT = `
 PDF, Word, Excel and PowerPoint files are opened with ${READ_DOCUMENT}, not with Read or a command.`;
@@ -63,7 +64,7 @@ Look for what does not do what the task says, for cases that were forgotten, for
 List only real problems, the most serious first: where, what happens, and exactly how to fix it. Say so when there are none.`
 };
 const SANDBOX_PROMPT = `
-Commands run in a sandbox, without asking the user. There they can read this computer, but change only the project folder and /tmp, and reach only websites of this computer (http://localhost/..., http://<name>.test/) and package registries. Database servers do not work in it, nor browsers other than that of kit-look and kit-e2e. In plan mode, and when the user wants to be asked before edits, commands cannot change the project folder either.
+Commands run in a sandbox, without asking the user. There they can read this computer, but change only the project folder and /tmp, and reach only websites of this computer (http://localhost/..., http://<name>.test/) and package registries. Database servers do not work in it, nor browsers other than that of kit-look and kit-e2e. In plan mode, and when the user wants to be asked before edits, commands cannot change the project folder either. Files such as .zshrc, .ripgreprc or .vscode that ls shows in the project as devices belong to the sandbox: leave them out.
 Work inside the sandbox. Use dangerouslyDisableSandbox only for a command that cannot work in it: the user has to approve it.`;
 const TALK_PROMPT = `You are the user's personal assistant in a chat app on their own computer. Answer in the language the user writes in, directly and to the point.
 The app shows your text as Markdown. Put code in fenced blocks with their language, and the file name after it when it belongs in a file. The app can run a complete HTML page or an SVG drawing from such a block, so give a page as one block with its styles and scripts inside, unless the user wants separate files.
@@ -205,13 +206,19 @@ export class Chats {
     await engine.ready();
     const password = relay.open('');
     try {
-      return await engine.check({folder: path.join(home, 'talk'), servers: await servers.configs({url: relay.url, password}), relay: {url: relay.url, password: 'none'}, env: this.environment()});
+      const folder = path.join(home, 'talk');
+      const env = this.environment();
+      const configs = await servers.configs({url: relay.url, password});
+      const [states, skills] = await Promise.all([engine.check({folder, servers: configs, relay: {url: relay.url, password: 'none'}, env}), skillsOfServers(configs, env, folder)]);
+      // Those with nothing to say are asked again with the next chat: they may be others now
+      store.set('guides', JSON.stringify(Object.fromEntries(Object.entries(JSON.parse(store.get('guides') || '{}') as Met).filter(([, m]) => m.rules || m.skills))));
+      return states.map(s => ({...s, skills: skills[s.name] || []}));
     } finally {
       relay.shut(password);
     }
   }
 
-  private environment(): Job['env'] {
+  environment(): Job['env'] {
     return {
       ...Object.fromEntries(['HOME', 'USER', 'LANG', 'LC_ALL', 'SHELL', 'TMPDIR', 'XDG_RUNTIME_DIR', 'XDG_CACHE_HOME', 'PLAYWRIGHT_BROWSERS_PATH', 'SSH_AUTH_SOCK', ...(WINDOWS ? WINDOWS_NAMES : [])].filter(k => process.env[k]).map(k => [k, process.env[k]])),
       PATH: this.o.path || process.env.PATH,
@@ -219,8 +226,8 @@ export class Chats {
     };
   }
 
-  /** password: for the model, toolsPassword: for MCP servers that the person signed in to */
-  async job(chat: Chat, password: string, toolsPassword: string): Promise<Job> {
+  /** password: for the model; servers: of this answer, and what they said about how to work */
+  job(chat: Chat, password: string, servers: Job['servers'], guidance: Guidance): Job {
     const {o, sandbox} = this;
     const {project, mode, model} = chat.row;
     const {memory, folder} = chat;
@@ -238,6 +245,8 @@ export class Chats {
       mayTake: file => chat.mayShow(file),
       inProject: !!project
     });
+    const skills = guidance.skills.filter(s => s.followed);
+    if (skills.length) tools.push(skillTool(skills, (skill, said) => openSkill(skill, said, servers, this.environment(), folder)));
     const database = ['kit.db', 'kit.db-wal', 'kit.db-shm'].map(f => path.join(o.home, f));
     const append = instructions ? `\n\nInstructions of the user for every answer:\n${instructions}` : '';
     const inSandbox = project && sandbox;
@@ -252,12 +261,13 @@ export class Chats {
       prompt: project
         ? PROJECT_PROMPT + DOCUMENTS_PROMPT + BROWSER_PROMPT + (url ? `\nThe website of the project: ${url}` : '') + (sandbox ? SANDBOX_PROMPT : '') + append
         : TALK_PROMPT + PICTURE_PROMPT + (mode === 'read' ? READ_PROMPT + DOCUMENTS_PROMPT + (projects ? `\nThe projects of the user:\n${projects}` : '') : '') + `\nToday is ${new Date().toDateString()}.` + append,
+      guide: rulesText(guidance, window),
       rules: memory.rules,
       // What a command may read in the sandbox may be read with the other tools too
       reads: inSandbox || mode === 'read' ? null : SHOTS,
       closed: [...SECRET_FILES, ...PRIVATE_FILES, ...database],
       sandbox: inSandbox ? sandboxRules(folder, database, hosts) : null,
-      servers: mode === 'chat' ? {} : await o.servers.configs({url: o.relay.url, password: toolsPassword}),
+      servers,
       reviewer: project ? {...REVIEWER, model: reviewer || model} : null,
       env: {
         ...this.environment(),
@@ -327,6 +337,10 @@ class Chat {
   private news = new Set<number>();
   /** When each tool call began */
   private readonly begun = new Map<string, number>();
+  /** What the servers of the person said about how to work, and when */
+  private guided = {at: 0, of: '', now: NO_GUIDANCE};
+  /** Shows that in the answer. It is nothing that the model did */
+  private ruled: Part[] = [];
   private telling: NodeJS.Timeout | null = null;
   private saving: NodeJS.Timeout | null = null;
 
@@ -486,6 +500,7 @@ class Chat {
     this.news.clear();
     this.fresh.clear();
     this.begun.clear();
+    this.ruled = [];
     this.running = this.run(body, answer, earlier).catch((e: Error) => {
       answer.error ||= e.message || String(e);
     }).finally(() => this.finish(answer));
@@ -497,6 +512,10 @@ class Chat {
     const {store, tell} = this.owner.o;
     const {id, mode} = this.row;
     this.unread.clear();
+    if (this.silent) { // what was asked of the servers is shown with the next answer
+      answer.parts = [];
+      this.guided.at = 0;
+    }
     this.parts.forEach(endPart);
     if (!this.stopped && !answer.error) delete answer.cut;
     this.running = null;
@@ -557,7 +576,8 @@ class Chat {
     this.circles = new Circles();
     this.byHand = body.text.startsWith('/compact');
     if (!this.byHand) this.inbox = inbox;
-    inbox.put({id: body.turn, content: this.content(earlier + body.text, body.files)});
+    const question: Said = {id: body.turn, content: this.content(earlier + body.text, body.files)};
+    inbox.put(question);
     this.tag = [this.row.id, body.turn, this.row.project].join('\n');
     const password = relay.open(this.tag);
     const toolsPassword = relay.open('');
@@ -567,7 +587,16 @@ class Chat {
       // The person does not have to wait for a download that they stopped
       await Promise.race([engine.ready(), new Promise(resolve => this.abort.signal.addEventListener('abort', resolve, {once: true}))]);
       if (this.stopped) return;
-      this.turn = engine.start(await owner.job(this, password, toolsPassword), inbox, {
+      const servers = this.row.mode === 'chat' ? {} : await owner.o.servers.configs({url: relay.url, password: toolsPassword});
+      const guidance = this.byHand ? this.guided.now : await this.guidance(servers);
+      if (this.stopped) return;
+      const called = this.byHand ? null : skillCalled(body.text, guidance.skills);
+      if (called) {
+        const {skill, said} = called;
+        const text = await openSkill(skill, said, servers, owner.environment(), this.folder);
+        question.content = this.content(`${earlier}I call the skill ${skill.name}${said ? ` with: ${said}` : ''}. Follow it:\n<skill name="${skill.name}">\n${text}\n</skill>`, body.files);
+      }
+      this.turn = engine.start(owner.job(this, password, servers, guidance), inbox, {
         before: step => this.before(answer, step),
         after: (id, did, edited) => this.circles.after(id, did, edited),
         approve: request => this.approve(request)
@@ -590,9 +619,42 @@ class Chat {
     if (this.stopped) return;
     if (!result?.ok) {
       answer.error ||= clip(result?.error, 600) || tr('ไม่ได้คำตอบจากโมเดล ลองใหม่อีกครั้ง', 'No answer came from the model. Try again');
-    } else if (!this.parts.length) {
+    } else if (this.silent) {
       answer.error ||= tr('โมเดลไม่ได้ตอบอะไรกลับมา ลองใหม่ หรือเปลี่ยนโมเดล', 'The model answered nothing. Try again, or choose another model');
     }
+  }
+
+  /** Nothing came from the model yet */
+  private get silent(): boolean {
+    return this.parts.every(p => this.ruled.includes(p));
+  }
+
+  /** Asks the servers of the person how to work here. What they say may be different every time, so a chat keeps it for a while */
+  private async guidance(servers: Job['servers']): Promise<Guidance> {
+    const {owner, row, memory, guided, folder} = this;
+    if (!Object.keys(servers).length) return NO_GUIDANCE;
+    const {store} = owner.o;
+    const follows = (name: string): boolean => owner.o.servers.follows(name);
+    const of = JSON.stringify(Object.keys(servers).map(name => [name, follows(name)]));
+    if (memory.session && guided.of === of && guided.at > Date.now() - KEPT_MS) return guided.now;
+    const met: Met = JSON.parse(store.get('guides') || '{}');
+    const gone = new Promise<Guidance>(resolve => this.abort.signal.addEventListener('abort', () => resolve(NO_GUIDANCE), {once: true}));
+    this.doing = 'rules';
+    this.changed();
+    const project = row.project ? path.basename(row.project) : '';
+    const now = await Promise.race([askServers(servers, {follows, met, project, folder, env: owner.environment()}), gone]);
+    this.doing = '';
+    if (this.stopped) return now;
+    for (const {server, text, error} of now.rules) {
+      const part: Part = {...describe(`mcp__${server}__${RULES_TOOL}`, {project}, folder), id: randomUUID(), state: 'run'};
+      finishPart(part, {failed: !!error, output: error || text, pictures: []});
+      part.out = clip(error || text, 8000); // what holds here is worth a look
+      this.ruled.push(part);
+      this.push(part);
+    }
+    store.set('guides', JSON.stringify({...met, ...now.met}));
+    this.guided = {at: now.rules.some(r => r.error) ? 0 : Date.now(), of, now};
+    return now;
   }
 
   /** What Kit says before a step runs */
@@ -939,7 +1001,7 @@ class Chat {
         const from = turns.indexOf(p.first);
         const engine = this.engineOf(p);
         await engine.ready();
-        const back = await engine.rewind({...await this.owner.job(this, 'none', 'none'), session: p.session}, from > at ? p.first : turn, dry);
+        const back = await engine.rewind({...this.owner.job(this, 'none', {}, NO_GUIDANCE), session: p.session}, from > at ? p.first : turn, dry);
         if (!back.ok) throw new Refused(back.error || tr('คืนไฟล์ไม่สำเร็จ', 'The files could not go back'));
         back.files.forEach(f => files.add(f));
         skipped += back.skipped;

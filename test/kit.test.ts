@@ -59,7 +59,7 @@ test('files: read before they are changed, in their own letters, and only where 
   let n = 0;
   const {parts, asks} = await talk({project: folder, say: () => {
     n++;
-    if (n === 1) return [edit(at('a.txt'), 'one', 'uno')];
+    if (n === 1) return [use('Write', {file_path: at('a.txt'), content: 'uno'}), edit(at('a.txt'), 'onw', 'uno')];
     if (n === 2) return reads;
     if (n === 3) return [edit(at('win.txt'), 'two', 'zwei\ndrei'), edit(at('twice.txt'), 'x = 1', 'x = 2'), edit(at('quotes.txt'), 'say "hi"', 'say "ho"'), edit(at('thai.txt'), 'สวัสดี', 'สวัสดีครับ'), use('Grep', {pattern: 'geheim', glob: '.env*', output_mode: 'content'}), use('Glob', {pattern: 'settings/*'})];
     if (n === 4) {
@@ -69,7 +69,7 @@ test('files: read before they are changed, in their own letters, and only where 
     return [{text: 'done'}];
   }});
   assert.equal(asks.length, 0);
-  assert.match(told(0), /not read .*a\.txt yet/);
+  assert.match(told(0), /not read .*a\.txt yet[\s\S]+not read .*a\.txt yet/);
   assert.match(told(1), /1\tone\n2\ttwo[\s\S]+สวัสดี[\s\S]+windows-874[\s\S]+closed to you/);
   assert.doesNotMatch(JSON.stringify(model.requests.map(r => r.messages)), /KEY=geheim|database\.php/);
   assert.match(told(2), /in the file 2 times/);
@@ -223,6 +223,22 @@ test('helpers work side by side and tell only their last words; the reviewer has
   assert.deepEqual([...new Set(model.requests.map(r => r.model))].sort(), ['test/model', 'test/other']);
   const helper = model.requests.find(r => /\n\ntwo$/.test(r.messages[0].content.at(-1).text));
   assert.ok(!helper.tools.some((t: any) => ['Agent', 'AskUserQuestion', 'ExitPlanMode'].includes(t.name)));
+});
+
+test('what the model saw in another way than with Read counts too: a part that it knows, and a file that a command printed', async () => {
+  const folder = project('seen');
+  const at = (name: string): string => path.join(folder, name);
+  put(folder, {'b.txt': 'x = getUser(1)\ny = getUserName(2)\n', 'c.txt': 'whole\r\nfile\r\n', 'd.txt': 'not shown\n'});
+  const {parts} = await talk({project: folder, say: play(
+    [use('Grep', {pattern: 'getUser(?!Name)', output_mode: 'content'})], [edit(at('b.txt'), 'x = getUser(1)', 'x = findUser(1)')], [use('Write', {file_path: at('b.txt'), content: 'blind'})],
+    [use('Bash', {command: 'for f in c.txt; do echo "== $f"; cat $f; done; head -c 3 d.txt'})], [use('Write', {file_path: at('c.txt'), content: 'new\nfile\n'}), use('Write', {file_path: at('d.txt'), content: 'blind'})]
+  )});
+  assert.match(told(0), /b\.txt:1:x = getUser\(1\)$/);
+  assert.match(told(2), /You have not read .*b\.txt/); // it knows only one line of it
+  assert.match(told(4), /Changed .*c\.txt[\s\S]+You have not read .*d\.txt/);
+  assert.equal(fs.readFileSync(at('b.txt'), 'utf8'), 'x = findUser(1)\ny = getUserName(2)\n');
+  assert.equal(fs.readFileSync(at('c.txt'), 'utf8'), 'new\r\nfile\r\n');
+  assert.equal(parts.filter(p => p.state === 'error').length, 2);
 });
 
 test('many tools of servers are looked up when they are needed', async () => {

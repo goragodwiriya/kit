@@ -120,6 +120,31 @@ test('settings: another provider, MCP servers, tools, costs', async () => {
   await page.waitForFunction(() => !document.querySelector('.card[data-name=papers]'));
   assert.deepEqual(await trusted(), []);
 
+  // One with rules and skills: followed from the start, as it runs on this computer
+  const says = path.join(dir, 'says.json');
+  fs.writeFileSync(says, JSON.stringify({rules: 'ตอบเป็นภาษาไทย'}));
+  await page.click('.card[data-name=""] summary');
+  await page.fill('.card[data-name=""] [name=what]', JSON.stringify({mcpServers: {guide: {command: 'node', args: [path.join(root, 'test/guideserver.mjs')], env: {SAYS: says}}}}));
+  await page.click('.card[data-name=""] .is-main');
+  await page.waitForSelector('.card[data-name=guide] summary .is-good', {timeout: 30000});
+  await page.click('.card[data-name=guide] summary');
+  assert.ok(await page.isChecked('.card[data-name=guide] [name=follows]'));
+  await page.click('.card[data-name=guide] .names summary:has-text("skill")');
+  assert.match(await page.textContent('.card[data-name=guide] .names[open] ul') || '', /^\/tidy Makes it tidy\/compare Compares two$/);
+  await shot('13b-mcp-rules');
+  const followed = (): Promise<object> => page.evaluate(async () => (await (window as any).kit.call('state', null)).settings.mcpFollow);
+  await page.uncheck('.card[data-name=guide] [name=follows]');
+  await page.fill('.card[data-name=guide] [name=name]', 'rules');
+  await page.click('.card[data-name=guide] .is-main');
+  await page.waitForSelector('.card[data-name=rules] [name=follows]:not(:checked)', {state: 'attached'});
+  assert.deepEqual(await followed(), {rules: false});
+  await page.waitForSelector('.card[data-name=rules] summary .is-good', {timeout: 30000});
+  await page.click('.card[data-name=rules] summary');
+  await page.click('.card[data-name=rules] [data-do=remove]');
+  await page.click('dialog .is-danger');
+  await page.waitForFunction(() => !document.querySelector('.card[data-name=rules]'));
+  assert.deepEqual(await followed(), {});
+
   await page.click('[data-section=tools]');
   await page.fill('dialog [name=hosts]', 'not a host!');
   await page.locator('dialog [name=hosts]').blur();

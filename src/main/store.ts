@@ -53,7 +53,8 @@ export const DEFAULTS: Settings = {
   limit: 0,
   backup: '',
   mcpOff: [],
-  mcpTrust: []
+  mcpTrust: [],
+  mcpFollow: {}
 };
 
 /** Before there were two engines, Claude Code did all the work */

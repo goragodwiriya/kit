@@ -58,6 +58,8 @@ export interface Job {
   leaf: string;
   /** What the model is told. In a project this comes after the engine's own words about working on code */
   prompt: string;
+  /** The main rules of the person, '' for none. They come before files with instructions, and hold for helpers too */
+  guide: string;
   /** Approved for this chat before */
   rules: Rule[];
   /** Folders outside of the project that are read without asking, null for the whole computer */

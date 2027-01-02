@@ -8,7 +8,7 @@ import {Chats, type ChatsOptions} from '../src/main/engine/chats.ts';
 import {ClaudeEngine} from '../src/main/engine/claude/engine.ts';
 import {KitEngine} from '../src/main/engine/kit/engine.ts';
 import {Logins} from '../src/main/engine/logins.ts';
-import {Servers} from '../src/main/engine/servers.ts';
+import {claudeServers, Servers} from '../src/main/engine/servers.ts';
 import {Relay} from '../src/main/relay.ts';
 import {Store} from '../src/main/store.ts';
 import type {Ask, Mode, News, Part, Reply} from '../src/shared/types.ts';
@@ -37,7 +37,7 @@ before(async () => {
   dir = temporary('kit-test-');
   model = await fakeModel(() => [{text: 'ok'}]);
   store = new Store(path.join(dir, 'kit.db'));
-  store.saveSettings({engine: KIT ? 'kit' : 'claude'});
+  store.saveSettings({engine: KIT ? 'kit' : 'claude', mcpOff: Object.keys(claudeServers())}); // those of the person stay out of the tests
   relay = new Relay({route: routeTo(model.url), spent: (tag, usd, by) => chats.spent(tag, usd, by), mcp: (name, request, response) => servers.pass(name, request, response)});
   await relay.start();
   const secrets = {get: (name: string) => secret[name] || '', set: async (name: string, value: string) => void (secret[name] = value)};

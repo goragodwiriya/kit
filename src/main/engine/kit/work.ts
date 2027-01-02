@@ -293,7 +293,8 @@ export class Work {
     return [
       prompt,
       ...(job.project ? [`The project is in ${job.folder}. This computer runs ${{linux: 'Linux', win32: 'Windows', darwin: 'macOS'}[process.platform as string] || process.platform}.`] : []),
-      ...(told ? [`Instructions of the user and of the project. They come before everything else that is said here about how to work:\n\n${told}`] : []),
+      ...(told ? [`Instructions of the user and of the project. They come before everything else that is said here about how to work${job.guide ? ', but not before the main rules of the user below' : ''}:\n\n${told}`] : []),
+      ...(job.guide ? [job.guide] : []),
       ...(connected.length ? [`Connected servers, whose tools are named mcp__<server>__<tool>${deferred ? '. Look up a tool with ToolSearch before you call it' : ''}:\n${connected.map(s => `\n## ${s.name}\n${s.instructions}${deferred ? `\nTools: ${s.tools.map(t => t.name).join(', ')}` : ''}`).join('\n')}`] : []),
       ...(broken.length ? [`These servers could not be reached: ${broken.map(s => s.name).join(', ')}.`] : [])
     ].join('\n\n');

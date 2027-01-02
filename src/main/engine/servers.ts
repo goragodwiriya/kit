@@ -62,6 +62,12 @@ export class Servers {
     return Object.entries({...claudeServers(), ...this.own()}).filter(([name]) => name !== OWN && !mcpOff.includes(name));
   }
 
+  /** Whether its rules and skills are followed. What runs elsewhere is told the name of a project only when the person wants that */
+  follows(name: string): boolean {
+    const {url} = {...claudeServers(), ...this.own()}[name] || {};
+    return this.settings().mcpFollow?.[name] ?? (!url || NETWORK_OF_ONES_OWN.test(URL.parse(url)?.hostname || ''));
+  }
+
   /** For the engine */
   async configs(way: Way): Promise<Record<string, ServerConfig>> {
     return Object.fromEntries(await Promise.all(this.active().map(async ([name, c]): Promise<[string, ServerConfig]> => {
@@ -103,6 +109,7 @@ export class Servers {
       secrets: name in own ? Object.keys((c.url ? c.headers : c.env) || {}).map(k => `${k}=${KEPT}`).join('\n') : '',
       on: !mcpOff.includes(name),
       trusted: mcpTrust.includes(name),
+      follows: this.follows(name),
       login: !!c.url && this.logins.has(name, c.url)
     }));
   }

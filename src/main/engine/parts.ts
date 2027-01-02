@@ -60,7 +60,7 @@ export function guard(given: unknown): {decision: 'ask' | 'deny'; reason: string
     return {decision: 'ask', reason: 'This cannot be taken back'};
   }
   return RECURSIVE_SEARCH.test(command)
-    ? {decision: 'deny', reason: 'Search folders with the Grep tool: it leaves out the files that hold passwords.'} : null;
+    ? {decision: 'deny', reason: 'Search folders with the Grep tool: it leaves out the files that hold passwords. Nothing of this command was run.'} : null;
 }
 
 const text = (value: unknown, max: number): string => {
@@ -112,7 +112,7 @@ export function plannedDiff(tool: string, input: Input, structuredPatch: typeof 
 }
 
 /** What the window calls Kit's own tools */
-export const OWN_NAMES: Record<string, string> = {web_search: 'WebSearch', read_document: 'Read', stock_pictures: 'StockPictures', create_picture: 'CreatePicture'};
+export const OWN_NAMES: Record<string, string> = {web_search: 'WebSearch', read_document: 'Read', stock_pictures: 'StockPictures', create_picture: 'CreatePicture', skill: 'Skill'};
 /** PowerShell: on Windows without Git Bash */
 export const SHELLS = new Set(['Bash', 'PowerShell']);
 const LOOK = new Set(['Read', 'Grep', 'Glob', 'LS', 'WebFetch', 'ToolSearch']);

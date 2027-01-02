@@ -166,6 +166,8 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
     const {mcpOff, mcpTrust} = o.state().settings;
     const now = (names: string[]): string[] => names.flatMap(n => (n !== was ? [n] : name ? [name] : []));
     if (was && was !== name && [...mcpOff, ...mcpTrust].includes(was)) await o.save({mcpOff: now(mcpOff), mcpTrust: now(mcpTrust)});
+    const {[was]: follows, ...mcpFollow} = o.state().settings.mcpFollow;
+    if (was && was !== name && follows !== undefined) await o.save({mcpFollow: {...mcpFollow, ...(name ? {[name]: follows} : {})}});
   };
   /** What the manuals of MCP servers tell to put into a file of settings */
   const fromJson = (form: HTMLFormElement, text: string): boolean => {
@@ -196,6 +198,8 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
       return `<details class="card" data-name="${esc(s.name)}"><summary>${icon('chevron')}<b>${esc(s.name)}</b>${shown}</summary><div>`
         + (s.on && state?.error && state.state !== 'needs-auth' ? `<p class="warning">${esc(state.error)}</p>` : '') + (s.on ? signIn(s, state) : '')
         + check('on', s.on, tr('เปิดใช้', 'Use it')) + check('trusted', s.trusted, tr('ใช้ได้ทุกเครื่องมือโดยไม่ต้องถาม', 'All tools may be used without asking'), tr('ถ้าไม่เลือก เครื่องมือที่แก้ข้อมูลได้จะถามก่อนทุกครั้ง', 'Otherwise tools that can change something ask every time'))
+        + check('follows', s.follows, tr('เป็นแหล่งกฎและ skill ของงาน', 'Rules and skills for the work come from it'), tr('Kit ขอกฎของโปรเจ็คจากเครื่องมือ project_context ก่อนเริ่มตอบ ให้มาก่อนไฟล์อย่าง CLAUDE.md และ AI เปิด skill ของเซิร์ฟเวอร์นี้เองได้', 'Before an answer Kit asks its tool project_context for the rules of the project, which come before files such as CLAUDE.md, and the AI may open its skills by itself'))
+        + (state?.skills?.length ? `<details class="names"><summary>${tr(`skill ${state.skills.length} ตัว เรียกในแชตด้วย /ชื่อ`, `${many(state.skills.length, 'skill')}, called in a chat as /name`)}</summary><ul>${state.skills.map(k => `<li><code>/${esc(k.name)}</code> ${esc(k.about)}</li>`).join('')}</ul></details>` : '')
         + (state?.tools.length ? `<details class="names"><summary>${tr(`เครื่องมือ ${state.tools.length} ตัว`, many(state.tools.length, 'tool'))}</summary><ul>${state.tools.map(t => `<li><code>${esc(t.name)}</code>${t.reads ? '' : ` <i>${tr('แก้ข้อมูลได้', 'Can change data')}</i>`}</li>`).join('')}</ul></details>` : '')
         + (s.from === 'claude' ? `<p class="comment">${tr(`${esc(s.what)} · มาจากการตั้งค่าของ Claude Code (`, `${esc(s.what)} · from the settings of Claude Code (`)}<code>~/.claude.json</code>${tr(') แก้ด้วยคำสั่ง', '), changed with the command')} <code>claude mcp</code></p>` : serverForm(s)) + '</div></details>';
     };
@@ -212,6 +216,7 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
       const {mcpOff, mcpTrust} = o.state().settings;
       const without = (names: string[]): string[] => names.filter(n => n !== name);
       if (field.name === 'trusted') run(o.save({mcpTrust: field.checked ? [...without(mcpTrust), name] : without(mcpTrust)}));
+      if (field.name === 'follows') run(o.save({mcpFollow: {...o.state().settings.mcpFollow, [name]: field.checked}}));
       if (field.name === 'on') run(o.save({mcpOff: field.checked ? without(mcpOff) : [...without(mcpOff), name]}).then(() => mcp().then(checkAll)));
     });
     at.addEventListener('input', e => {
@@ -227,7 +232,7 @@ export const openSettings = (o: SettingsOptions, first: Section = 'general'): vo
         hands.delete(form.dataset.was!);
         await renamed(form.dataset.was!, data.name.trim());
         await mcp();
-        at.querySelector<HTMLDetailsElement>('.card[data-name=""]')!.open = false;
+        box.querySelector<HTMLDetailsElement>('.card[data-name=""]')!.open = false; // drawn anew meanwhile
         await checkAll();
       }));
     });
