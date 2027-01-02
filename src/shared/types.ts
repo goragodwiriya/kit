@@ -464,7 +464,8 @@ export interface Actions {
   /** Text of each page, null when this computer has no program for it */
   pdfText: [{data: Uint8Array}, string[] | null];
   openPath: [{path: string; how: 'code' | 'folder'}, null];
-  preview: [{html: string}, string];
+  /** pictures: those that the chat shows, by the name of their file, and the name of the copy in the files folder */
+  preview: [{html: string; pictures: Record<string, string>}, string];
   /** Files of a project; every path is from its folder */
   folder: [{project: string; folder: string}, Entry[]];
   findFiles: [{project: string; text: string}, string[]];

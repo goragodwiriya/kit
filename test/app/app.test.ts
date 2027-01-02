@@ -67,6 +67,26 @@ test('a chat: Markdown, preview, a picture, another answer, an edited question',
   assert.match(await page.textContent('#month') || '', /เดือนนี้ (\$|< \$)/);
 });
 
+test('a page with pictures: those of Kit and of the chat are shown, and a missing one is told', async () => {
+  const page2 = '```html\n<img id="own" src="images/gov-hero.webp"><img id="whole" src="file:///opt/kit/gov-hero.webp"><img id="sent" src="รูป.png"><img id="none" src="none.webp"><div id="behind" style="background:url(gov-hero.webp)"></div>\n```';
+  model.say = () => [{text: `แบบแรก\n\n\`\`\`html\n<h1>หนึ่ง</h1>\n\`\`\`\n\nแบบที่สอง\n\n${page2}`}];
+  await page.setInputFiles('#picker', [{name: 'รูป.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AEYBxVSF+FAAhKDveksOjmAAAAAElFTkSuQmCC', 'base64')}]);
+  await page.waitForFunction(() => document.querySelectorAll('#files .file').length === 1);
+  await ask('ใส่รูปด้วย');
+  await done();
+  const see = page.locator('.msg.is-bot:last-of-type .see');
+  assert.equal(await see.count(), 2);
+  await see.last().click();
+  const shown = (id: string): Promise<number> => page.frameLocator('#preview_page iframe').locator(id).evaluate((el: HTMLImageElement) => el.decode().then(() => el.naturalWidth, () => 0));
+  assert.deepEqual([await shown('#own') > 100, await shown('#whole') > 100, await shown('#sent'), await shown('#none')], [true, true, 10, 0]);
+  await page.waitForFunction(() => document.querySelector('#preview_notes')!.textContent!.includes('none.webp'));
+  assert.equal(await page.locator('#preview_notes p').count(), 1);
+  assert.doesNotMatch(await page.textContent('#toasts') || '', /Cannot read/);
+  assert.match(wrong.splice(wrong.findIndex(w => /status of 404/.test(w)), 1)[0], /404/); // the one that is not there
+  await shot('3-preview-pictures');
+  await page.keyboard.press('Escape');
+});
+
 test('a project: the edit is shown and approved, and the message can be taken back', async () => {
   await page.click('.is-project .name');
   assert.match(await page.textContent('#hello') || '', /ร้านค้า/);

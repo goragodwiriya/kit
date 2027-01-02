@@ -775,7 +775,8 @@ const runPreview = async (what: Shown): Promise<void> => {
   const frame = document.createElement('iframe');
   frame.setAttribute('sandbox', PREVIEW_SANDBOX);
   frame.title = tr('ตัวอย่าง', 'Preview');
-  frame.src = await call('preview', {html: built.html});
+  const pictures = [...log.querySelectorAll<HTMLElement>('[data-do=picture]')].map(p => [(p.dataset.path || p.title).split(/[\\/]/).pop()!, p.dataset.name!]);
+  frame.src = await call('preview', {html: built.html, pictures: Object.fromEntries(pictures)});
   if (previewed === what) $('preview_page').replaceChildren(frame);
 };
 window.addEventListener('message', e => {
@@ -787,7 +788,7 @@ window.addEventListener('message', e => {
     run(runPreview({target: page, blocks: previewed.blocks}));
     return;
   }
-  const about: Record<string, string> = {error: `${tr('โค้ดมีข้อผิดพลาด:', 'The code has an error:')} `, load: `${tr('โหลดไม่ได้:', 'Could not load:')} `, blocked: `${tr('ตัวอย่างไม่อนุญาตให้เชื่อมต่อกับ', 'The preview may not connect to')} `, link: `${tr('ตัวอย่างไม่เปิดลิงก์ไปที่อื่น:', 'The preview does not open links to other places:')} `};
+  const about: Record<string, string> = {missing: `${tr('ไม่มีไฟล์นี้ในแชต:', 'Not in this chat:')} `, error: `${tr('โค้ดมีข้อผิดพลาด:', 'The code has an error:')} `, load: `${tr('โหลดไม่ได้:', 'Could not load:')} `, blocked: `${tr('ตัวอย่างไม่อนุญาตให้เชื่อมต่อกับ', 'The preview may not connect to')} `, link: `${tr('ตัวอย่างไม่เปิดลิงก์ไปที่อื่น:', 'The preview does not open links to other places:')} `};
   if (about[e.data.preview]) note(about[e.data.preview] + text);
 });
 const closePreview = (): void => {

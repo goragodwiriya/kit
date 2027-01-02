@@ -43,7 +43,8 @@ function runtime() {
       say('error', e.message);
     } else {
       const el = e.target as HTMLScriptElement & HTMLLinkElement;
-      if (/^(script|link)$/.test(el.localName)) say('load', el.src || el.href);
+      const from = el.src || el.href;
+      if (/^(script|link|img)$/.test(el.localName)) say(/^preview:/.test(from) ? 'missing' : 'load', from.replace(/^preview:\/\/[^/]*\//, ''));
     }
   }, true);
   window.addEventListener('unhandledrejection', e => say('error', (e.reason && e.reason.message) || e.reason));
@@ -89,7 +90,9 @@ export function previewBuild(target: HTMLElement, blocks: HTMLElement[]): {html:
   for (const el of doc.querySelectorAll<HTMLElement>('link[href], script[src], img[src]')) {
     const attr = el.localName === 'link' ? 'href' : 'src';
     const ref = el.getAttribute(attr)!.trim();
-    if (ref.startsWith('//')) {
+    if (el.localName === 'img' && /^(file:|[a-z]:[\\/])/i.test(ref)) { // a picture of this computer: main.ts knows it by its name
+      el.setAttribute(attr, '/' + ref.split(/[\\/]/).pop());
+    } else if (ref.startsWith('//')) {
       el.setAttribute(attr, 'https:' + ref);
     } else if (!/^[a-z][a-z\d+.-]*:/i.test(ref)) {
       const block = previewFile(ref, blocks);
@@ -97,7 +100,7 @@ export function previewBuild(target: HTMLElement, blocks: HTMLElement[]): {html:
         el.setAttribute(attr, asset(block));
         el.removeAttribute('integrity');
         used.push(block);
-      } else if (el.localName === 'script' || (el as HTMLLinkElement).relList.contains('stylesheet')) {
+      } else if (el.localName === 'script' || (el.localName === 'link' && (el as HTMLLinkElement).relList.contains('stylesheet'))) {
         missing.push({ref, lang: el.localName === 'script' ? 'javascript' : 'css'});
         el.remove();
       }

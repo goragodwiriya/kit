@@ -42,7 +42,7 @@ const KINDS: Record<string, string> = {html: 'text/html' + TEXT, js: 'text/javas
 /** wasm: decoders for pictures in PDF files */
 const PAGE_CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src preview:; base-uri 'none'; form-action 'none'";
 /** A page written by a model: libraries may load from https; nothing it does reaches this program or another server */
-const PREVIEW_CSP = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob: https:; style-src 'unsafe-inline' data: https:; img-src data: blob: https:; "
+const PREVIEW_CSP = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob: https:; style-src 'unsafe-inline' data: https:; img-src preview: data: blob: https:; "
   + "font-src data: https:; media-src data: blob: https:; worker-src blob: data:; form-action 'none'";
 /** What is made into a PDF: nothing in it runs or loads */
 const PRINT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
@@ -57,7 +57,7 @@ if (!app.requestSingleInstanceLock()) app.exit();
 if (WINDOWS) app.setAppUserModelId('io.github.goragodwiriya.kit'); // as in electron-builder.yml: notifications need it
 
 let window: BrowserWindow | null = null;
-const previews = new Map<string, string>();
+const previews = new Map<string, {html: string; pictures: Record<string, string>}>();
 let printing = '';
 /** The folder that Kit was opened with, until the window asks for it */
 let asked = '';
@@ -184,7 +184,13 @@ const start = async (): Promise<void> => {
     return pathname.startsWith('/files/') ? file(pathname, path.join(home, 'files')) : file(pathname, path.join(root, 'dist/ui'));
   });
   protocol.handle('preview', request => {
-    const html = previews.get(new URL(request.url).hostname);
+    const {hostname, pathname} = new URL(request.url);
+    const {html, pictures} = previews.get(hostname) || {};
+    if (html && pathname !== '/') { // a picture that the page names: of those that come with Kit, or of its chat
+      const name = path.basename(decodeURIComponent(pathname));
+      const own = file(name, path.join(root, 'pictures/images'));
+      return own.ok || !Object.hasOwn(pictures!, name) ? own : file(pictures![name], path.join(home, 'files'));
+    }
     return new Response(html ?? '', {status: html === undefined ? 404 : 200, headers: {'content-type': 'text/html;charset=utf-8', 'content-security-policy': PREVIEW_CSP, 'referrer-policy': 'no-referrer'}});
   });
 
@@ -448,10 +454,10 @@ const start = async (): Promise<void> => {
       }
       return null;
     },
-    preview: ({html}) => {
-      const id = createHash('sha256').update(html).digest('hex').slice(0, 32);
+    preview: ({html, pictures}) => {
+      const id = createHash('sha256').update(JSON.stringify([html, pictures])).digest('hex').slice(0, 32);
       previews.delete(id);
-      previews.set(id, html);
+      previews.set(id, {html, pictures});
       if (previews.size > 20) previews.delete(previews.keys().next().value!);
       return `preview://${id}/`;
     },
