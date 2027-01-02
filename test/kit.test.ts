@@ -8,7 +8,7 @@ import {execFileSync} from 'node:child_process';
 import {test} from 'node:test';
 import {refusalOf, markdownOf} from '../src/main/engine/kit/tools/web.ts';
 import {commandsIn, fileFits, folderRule, onlyLooks, ruleFits, ruleForCommand, ruleOf, textOf} from '../src/main/engine/kit/rules.ts';
-import {chats, dir, model, once, play, project, put, relay, servers, store, talk, told, use} from './chats.ts';
+import {alive, chats, dir, model, once, play, project, put, relay, servers, started, store, talk, told, until, use} from './chats.ts';
 import {lastText, WINDOWS, type Block} from './model.ts';
 
 const edit = (file: string, old_string: string, new_string: string, more = {}): Block => use('Edit', {file_path: file, old_string, new_string, ...more});
@@ -307,30 +307,46 @@ test('what was thought goes back to the model that thought it, and what was read
   assert.equal(thoughts(model.requests[0]), 0);
 });
 
-test('stopped in the middle of a command: it ends, and the next question knows of it', {skip: WINDOWS}, async () => {
-  const folder = project('stops');
-  let stopped = false;
-  const {chat, done} = await talk({project: folder, say: play([{text: 'I wait'}, use('Bash', {command: 'trap -p EXIT; echo begun; sleep 41; echo never', description: 'x'})]), live: id => {
-    if (stopped || !chats.get(id).live!.parts.some(p => p.kind === 'run')) return;
-    stopped = true;
-    setTimeout(() => void chats.get(id).stop(), 700);
+/** A command waits for so many seconds, until the test ends it: then nothing of it is left */
+const ended = async (name: string, seconds: number, end: (chat: string) => void) => {
+  let waiting: number[] = [];
+  let seen = false;
+  const talked = await talk({project: project(name), say: play([{text: 'I wait'}, use('Bash', {command: `trap -p EXIT; echo begun; sleep ${seconds}; echo never`, description: 'x'})]), live: id => {
+    if (seen || !chats.get(id).live!.parts.some(p => p.kind === 'run')) return;
+    seen = true;
+    void until(() => !!(waiting = started(`sleep ${seconds}`)).length, 20000).then(() => end(id));
   }});
+  assert.equal(waiting.length, 1, 'the command is at work');
+  await until(() => !alive(waiting).length, 5000); // a busy computer takes a moment
+  const left = alive(waiting);
+  left.forEach(pid => process.kill(pid, 'SIGKILL'));
+  assert.deepEqual(left, [], 'the command still runs');
+  return talked;
+};
+
+test('stopped in the middle of a command: it ends, and the next question knows of it', async () => {
+  const {chat, done} = await ended('stops', 41, id => void chats.get(id).stop());
   assert.equal(done.message!.cut, true);
-  const left = (): string => execFileSync('sh', ['-c', 'pgrep -fc "sleep 4[1]" || true'], {encoding: 'utf8'}).trim();
-  for (let i = 0; i < 30 && left() !== '0'; i++) await new Promise(resolve => setTimeout(resolve, 100)); // a busy computer takes a moment
-  assert.equal(left(), '0');
-  await talk({chat, project: folder, text: 'go on', say: play()});
-  assert.match(JSON.stringify(model.requests[0].messages), /I wait.+begun.+stopped it.+go on/);
-  const [notes] = /\/tmp\/kit-notes-\w+/.exec(JSON.stringify(model.requests[0].messages))!;
-  assert.ok(!fs.existsSync(notes));
+  await talk({chat, project: store.chat(chat)!.project, text: 'go on', say: play()});
+  const said = JSON.stringify(model.requests[0].messages);
+  assert.match(said, /I wait.+begun.+stopped it.+go on/);
+  const [notes] = /[^\s"'\\]*\/kit-notes-\w+/.exec(said)!;
+  assert.ok(!fs.existsSync(notes), notes);
 });
 
-test('the engine is gone in the middle: the chat says so, and goes on with the next question', {skip: WINDOWS}, async () => {
+test('an engine that does not listen has to go, and its commands with it', async () => {
+  await ended('deaf', 42, id => chats.get(id)['abort'].abort());
+});
+
+test('the engine is gone in the middle: the chat says so, and goes on with the next question', async () => {
   let killed = false;
+  const workers = (): string => (WINDOWS
+    ? execFileSync('powershell.exe', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${process.pid}' | Where-Object CommandLine -match 'kit.worker' | ForEach-Object ProcessId`], {encoding: 'utf8'})
+    : execFileSync('pgrep', ['-P', String(process.pid), '-f', 'kit/worker'], {encoding: 'utf8'}));
   const {chat, done} = await talk({say: () => [{text: 'word '.repeat(400)}], live: id => {
     if (killed || !chats.get(id).live!.parts[0]?.text) return;
     killed = true;
-    for (const pid of execFileSync('pgrep', ['-P', String(process.pid), '-f', 'kit/worker'], {encoding: 'utf8'}).trim().split('\n')) process.kill(Number(pid), 'SIGKILL');
+    for (const pid of workers().trim().split(/\s+/)) process.kill(Number(pid), 'SIGKILL');
   }});
   assert.ok(killed);
   assert.match(done.message!.error!, /engine ended/);

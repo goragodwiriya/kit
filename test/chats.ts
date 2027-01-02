@@ -1,19 +1,21 @@
 /** The engine as the program sets it up, with a made-up model, for the tests of the chats */
 import fs from 'node:fs';
 import path from 'node:path';
+import {execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {after, before} from 'node:test';
 import {structuredPatch} from 'diff';
 import {Chats, type ChatsOptions} from '../src/main/engine/chats.ts';
 import {ClaudeEngine} from '../src/main/engine/claude/engine.ts';
 import {KitEngine} from '../src/main/engine/kit/engine.ts';
+import {BASH} from '../src/main/engine/kit/shells.ts';
 import {Logins} from '../src/main/engine/logins.ts';
 import {claudeServers, Servers} from '../src/main/engine/servers.ts';
 import {Relay} from '../src/main/relay.ts';
 import {Store} from '../src/main/store.ts';
 import type {Ask, Mode, News, Part, Reply} from '../src/shared/types.ts';
 import {webSearch} from '../src/main/websearch.ts';
-import {away, fakeModel, KIT, lastText, routeTo, temporary, type Block, type FakeModel, type Say} from './model.ts';
+import {away, fakeModel, KIT, lastText, routeTo, temporary, WINDOWS, type Block, type FakeModel, type Say} from './model.ts';
 
 export let dir: string;
 export let model: FakeModel;
@@ -107,4 +109,26 @@ export const put = (folder: string, files: Record<string, string>): void => {
     fs.mkdirSync(path.dirname(path.join(folder, name)), {recursive: true});
     fs.writeFileSync(path.join(folder, name), text);
   }
+};
+
+/** Ids of the programs of this computer that were started with this line. Only bash knows with what it started one on Windows */
+export const started = (line: string): number[] => (WINDOWS
+  ? execFileSync(BASH, ['-c', 'for d in /proc/[0-9]*; do echo "$(cat $d/winpid) $(tr "\\0" " " < $d/cmdline)"; done 2>/dev/null'], {encoding: 'utf8'})
+  : execFileSync('ps', ['-eo', 'pid=,args='], {encoding: 'utf8'})
+).split('\n').flatMap(l => {
+  const [, pid, args = ''] = /^\s*(\d+) (.*?)\s*$/.exec(l) || [];
+  return args.replace(/^\S*\//, '').replace('.exe ', ' ') === line ? [Number(pid)] : [];
+});
+/** Those that still run */
+export const alive = (pids: number[]): number[] => pids.filter(pid => {
+  try {
+    return process.kill(pid, 0);
+  } catch {
+    return false;
+  }
+});
+/** Waits for something, and says whether it came */
+export const until = async (what: () => boolean, ms: number): Promise<boolean> => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 100))) if (what()) return true;
+  return what();
 };

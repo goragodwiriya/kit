@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {test} from 'node:test';
 import {chats, dir, model, play, project, put, servers, store, talk, told, use} from './chats.ts';
-import {lastText, WINDOWS, type Say} from './model.ts';
+import {lastText, type Say} from './model.ts';
 
 const SETTINGS = '.claude/settings.json';
 const write = (folder: string, name = 'n.txt') => use('Write', {file_path: path.join(folder, name), content: 'n'});
@@ -106,7 +106,7 @@ test('hooks that answer for the person: they allow and forbid, but not what Kit 
   assert.deepEqual(asks.map(a => a.kind), ['run', 'question']);
 });
 
-test('a slow hook does not keep the person waiting, and whoever answers first decides', {skip: WINDOWS}, async () => {
+test('a slow hook does not keep the person waiting, and whoever answers first decides', async () => {
   const folder = project('slow', 'default');
   const allow = says({hookSpecificOutput: {decision: {behavior: 'allow'}}});
   put(folder, {[SETTINGS]: JSON.stringify({hooks: {PermissionRequest: [command(`sleep 20; ${allow}`)]}})});
