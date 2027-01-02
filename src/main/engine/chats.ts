@@ -17,7 +17,7 @@ import {Circles, SAME_AGAIN} from './circles.ts';
 import type {Approval, Content, Engine, Event, Job, Request, Result, Said, Step, Turn, Verdict} from './engine.ts';
 import {ABOUT_DATA} from './kit/prompts.ts';
 import {CREATE_PICTURE, READ_DOCUMENT, STOCK_PICTURES, WEB_SEARCH, ownTools, readsAsDocument} from './ownTools.ts';
-import {OWN_NAMES, PRIVATE_FILES, SECRET_FILES, SHELLS, clip, describe, finishPart, guard, plannedDiff, visible} from './parts.ts';
+import {OWN_NAMES, PRIVATE_FILES, SECRET_FILES, SHELLS, clip, describe, finishPart, guard, loses, plannedDiff, removes, visible} from './parts.ts';
 import {keepFile, keepPicture, kindOf, picturesIn, withPictures} from './pictures.ts';
 import {Projects, Refused, resolve, within} from './projects.ts';
 import {serverOf, type Servers} from './servers.ts';
@@ -349,6 +349,8 @@ class Chat {
   trusted = false;
   /** What they did not trust in this chat, so that they are not asked with every question */
   private refused = '';
+  /** They said no to a command that removes something. Models then try it in smaller steps */
+  private keeps = false;
   /** Takes what the person says meanwhile; null when it is too late for this turn */
   private inbox: Inbox | null = null;
   /** Of that, what the model has not read yet, by id */
@@ -729,7 +731,7 @@ class Chat {
       if (PICTURE.test(file) && !owner.o.about(row.model).images) return {decision: 'deny', reason: 'You cannot see pictures. Tell the user to choose a model that can, or go on without it.'};
     }
     if (!SHELLS.has(tool)) return null;
-    const found = guard(input.command);
+    const found = this.guard(input.command);
     if (found) return found;
     if (BROWSER_COMMAND.test(String(input.command))) {
       this.doing = 'browser';
@@ -880,10 +882,14 @@ class Chat {
   }
 
   // ---- Approval -------------------------------------------------------------
+  private guard(command: unknown): ReturnType<typeof guard> {
+    return guard(command) || (this.keeps && command && removes(String(command)) ? {decision: 'ask', reason: 'The user has said no to removing something in this chat'} : null);
+  }
+
   /** What needs no answer of the person, or must not be */
   private async settled({tool, input, harmless}: Request): Promise<Approval | null> {
     const {sandbox} = this.owner;
-    const inside = sandbox && tool === 'Bash' && !input.dangerouslyDisableSandbox && !guard(input.command);
+    const inside = sandbox && tool === 'Bash' && !input.dangerouslyDisableSandbox && !this.guard(input.command);
     // An engine may ask about a command that it cannot read well, and while it plans about every one; the sandbox holds them all
     const server = serverOf(tool);
     if (tool === 'WebFetch') {
@@ -917,7 +923,7 @@ class Chat {
     const outside = part.kind === 'edit' && !this.owns(input.file_path ?? input.notebook_path);
     part.state = 'ask';
     const kept = part.kind === 'edit' && this.grants?.scripts.includes(path.resolve(this.folder, String(input.file_path ?? input.notebook_path)));
-    const always: Waiting['always'] | null = address ? {type: 'sites', show: [hostOf(address)]} : outside || kept || ['question', 'plan'].includes(part.kind!) || guard(input.command) ? null : suggested;
+    const always: Waiting['always'] | null = address ? {type: 'sites', show: [hostOf(address)]} : outside || kept || ['question', 'plan'].includes(part.kind!) || this.guard(input.command) ? null : suggested;
     const show: Waiting = {
       id: randomUUID(),
       part: i,
@@ -930,6 +936,7 @@ class Chat {
     };
     const reply = await this.wait(show, signal);
     if (command) part.command = command;
+    if (command && removes(String(input.command)) && (reply.allow || loses(String(input.command)))) this.keeps = !reply.allow;
     part.state = reply.allow ? 'run' : reply.stop ? 'stopped' : 'denied';
     if (!reply.allow && reply.reason) part.reason = clip(reply.reason, 1000);
     this.changed(i);

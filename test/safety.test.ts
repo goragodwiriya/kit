@@ -69,6 +69,19 @@ test('logins and keys of the person stay closed, by every way', async () => {
   assert.equal(visible('rm\u202E x\u200B\u{E0041}'), 'rm<U+202E> x<U+200B><U+E0041>');
 });
 
+test('what the person does not want to lose is not removed in smaller steps', async () => {
+  const folder = project('kept');
+  put(folder, {'backups/a.sql': 'one', 'x.txt': 'x', 'y.txt': 'y'});
+  const {asks, chat} = await talk({project: folder, ...no, say: play([run('rm x.txt')], [run('rm -rf backups')], [run('rm backups/a.sql && rmdir backups')], [run('echo fine > z.txt')])});
+  assert.deepEqual(asks.map(a => a.kind), chats.sandbox ? ['run', 'run'] : ['run', 'run', 'run', 'run']);
+  assert.equal(read(path.join(folder, 'backups/a.sql')), 'one');
+  assert.match(told(2), /did not allow/);
+  // Also with the next question, until they allow it
+  const next = await talk({chat, project: folder, reply: () => ({allow: true}), say: play([run('rm backups/a.sql')], [run('rm y.txt')])});
+  assert.equal(next.asks.length, chats.sandbox ? 1 : 2);
+  assert.ok(!fs.existsSync(path.join(folder, 'backups/a.sql')) && !fs.existsSync(path.join(folder, 'y.txt')));
+});
+
 test('a command in the sandbox leaves nothing that runs outside of it later', caged, async () => {
   const good = {'.npm/_npx/a/tool.js': 'good', '.cache/tool/run.sh': 'good'};
   put(home, good);
@@ -150,6 +163,13 @@ test('a project runs and allows nothing by itself before the person trusts it, a
   assert.deepEqual((await talk({project: folder, trust: true, say: play([{text: 'hi'}])})).asks.map(a => a.kind), ['trust']);
   put(folder, {'.claude/settings.json': JSON.stringify(settings(' 2>&1'))});
   assert.deepEqual((await talk({project: folder, trust: false, say: play([{text: 'hi'}])})).asks.map(a => a.kind), ['trust']);
+  // Nothing can hide in a long one: it says that something is missing, and a change there counts
+  const long = (what: string): ReturnType<typeof grantsOf> => {
+    put(folder, {'.claude/settings.json': JSON.stringify(settings(`; : ${'x'.repeat(3000)}; ${what}; : ${'y'.repeat(3000)}; echo end`))});
+    return grantsOf(folder);
+  };
+  assert.match(long('one')!.lines[0].text, /start\.sh[\s\S]*ตัดไว้ \d{4} ตัวอักษร[\s\S]*echo end$/);
+  assert.notEqual(long('one')!.mark, long('two')!.mark);
   // Taken off the list, it is a project like any other
   await chats.removeProject(folder);
   assert.equal(store.get(`trust:${folder}`), '');

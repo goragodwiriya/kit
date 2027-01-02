@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import type {Grant} from '../../shared/types.ts';
+import {tr} from '../../shared/words.ts';
 import {withHead} from './kit/settings.ts';
 import {within} from './projects.ts';
 import {words} from './servers.ts';
@@ -25,7 +26,7 @@ const HARMLESS = new Set(['$schema', 'permissions', 'hooks', 'env', 'disableAllH
 /** What gives a skill or an agent more than the chat has */
 const GIVES = ['allowed-tools', 'hooks', 'permissionMode', 'mcpServers'];
 const MAX_TEXT = 2000;
-const MAX_SCRIPT = 1_000_000;
+const MAX_UNNAMED = 1_000_000;
 
 const settingsOf = (folder: string): Record<string, any> => {
   try {
@@ -37,10 +38,16 @@ const settingsOf = (folder: string): Record<string, any> => {
 };
 /** Not every file that a hook names: it may write into one each time. On some disks every file may be run, so that says nothing */
 const isScript = (file: string): boolean => {
-  const about = fs.statSync(file, {throwIfNoEntry: false});
-  return !!about?.isFile() && about.size < MAX_SCRIPT && (/\.(sh|bash|zsh|js|mjs|cjs|ts|mts|py|php|rb|pl|ps1|bat|cmd)$/i.test(file) || fs.readFileSync(file).subarray(0, 2).toString() === '#!');
+  try {
+    const about = fs.statSync(file);
+    return about.isFile() && (/\.(sh|bash|zsh|js|mjs|cjs|ts|mts|py|php|rb|pl|ps1|bat|cmd)$/i.test(file) || (about.size < MAX_UNNAMED && fs.readFileSync(file).subarray(0, 2).toString() === '#!'));
+  } catch {
+    return false; // a word of the command that is no file, or none that can be opened
+  }
 };
-const textOf = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value) ?? '').slice(0, MAX_TEXT);
+const textOf = (value: unknown): string => (typeof value === 'string' ? value : JSON.stringify(value) ?? '');
+/** Long ones are shown with their end, and with how much is left out: something could hide there */
+const shown = (text: string): string => (text.length <= MAX_TEXT ? text : `${text.slice(0, MAX_TEXT / 2)}\n… ${tr(`ตัดไว้ ${text.length - MAX_TEXT} ตัวอักษร ดูทั้งหมดในโฟลเดอร์ .claude`, `${text.length - MAX_TEXT} characters left out, all of it is in the folder .claude`)} …\n${text.slice(-MAX_TEXT / 2)}`);
 const list = (value: unknown): any[] => (Array.isArray(value) ? value : []);
 
 /** What the project forbids or wants to be asked about holds in any case */
@@ -74,11 +81,16 @@ export const grantsOf = (folder: string): Grants | null => {
       try {
         ({head} = withHead(fs.readFileSync(path.join(where, file), 'utf8')));
       } catch {} // a folder with such a name
-      for (const name of GIVES) if (name in head) lines.push({what: 'skill', text: `${kind}/${file.replace(/[\\/]SKILL\.md$|\.md$/, '')}: ${name} ${head[name]}`.slice(0, MAX_TEXT)});
+      for (const name of GIVES) if (name in head) lines.push({what: 'skill', text: `${kind}/${file.replace(/[\\/]SKILL\.md$|\.md$/, '')}: ${name} ${head[name]}`});
     }
   }
   if (!lines.length) return null;
   const sum = createHash('sha256').update(JSON.stringify(lines));
-  for (const file of [...scripts].sort()) sum.update(path.relative(folder, file)).update(fs.readFileSync(file));
-  return {lines, scripts: [...scripts], mark: sum.digest('hex')};
+  for (const file of [...scripts].sort()) {
+    sum.update(path.relative(folder, file));
+    try {
+      sum.update(fs.readFileSync(file));
+    } catch {}
+  }
+  return {lines: lines.map(l => ({...l, text: shown(l.text)})), scripts: [...scripts], mark: sum.digest('hex')};
 };

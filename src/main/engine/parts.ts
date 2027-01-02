@@ -52,6 +52,9 @@ const onlyTemporary = (rm: string): boolean => {
 };
 export const loses = (command: string): boolean => LOSES.some(way => way.test(command)) || (command.match(REMOVES_FOLDER) || []).some(rm => !onlyTemporary(rm));
 
+/** Every way to remove something, also a single file, which is not asked about as a rule */
+export const removes = (command: string): boolean => /\b(rm|rmdir|unlink|shred|truncate|trash(-put)?|mv|del|erase|rd|ri|remove-item|move-item|rmtree|rmSync|unlinkSync|os\.remove|fs\.rm)\b|\s-delete\b|\bgit\b[^|;&\n]*\sclean\b/i.test(command);
+
 const RECURSIVE_SEARCH = /\bgrep\b[^|;&]*\s(-[a-zA-Z]*[rR]|--recursive|--dereference-recursive)|(^|[|;&\s])rg\s/;
 
 /**

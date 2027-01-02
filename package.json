@@ -2,7 +2,7 @@
   "name": "kit",
   "productName": "Kit",
   "desktopName": "kit-ai.desktop",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "A chat with AI models on this computer, which also works on the code of your projects",
   "author": "Goragod Wiriya",
   "license": "MIT",

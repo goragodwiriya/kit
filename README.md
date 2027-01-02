@@ -50,6 +50,7 @@ In a project, commands run in a sandbox without asking. They can read this compu
 - **Web pages.** The AI opens an address by itself when it comes from you, a search, or a known website with documentation. With Kit's own engine it also follows links on a page that it opened. Kit asks before it opens an address that the AI wrote itself, because your data could go with it. Allow a website for good in the question, or in *Settings → Tools of the AI*.
 - **Hooks and rules of a project.** When `.claude/` in a project wants to run something by itself, allow something without asking, or set variables, Kit shows you all of it before the AI begins, and asks again when it changes. Without your trust the AI works on without them; what the project forbids still counts.
 - **Files with passwords and keys**, such as `.env`, `.npmrc`, `wp-config.php`, SSH keys and the data of browsers, are closed to the AI and to commands in the sandbox. Commands there also get their own folder for downloaded packages, so they can't change what you run yourself later.
+- **Deleting.** When you say no to a command that deletes a folder, Kit asks about everything else that the AI wants to delete or move in that chat, also single files.
 
 Some things remain open: a command in the sandbox can delete files of the project, and a page that it writes into a folder of your web server runs with the rights of that server when it's opened. Keep projects in Git, and read what Kit asks you.
 
