@@ -104,9 +104,9 @@ test('in the sandbox it ends with the command', {skip: process.platform !== 'lin
 });
 
 test('PowerShell: what goes wrong is told in words', {skip: !WINDOWS}, async () => {
-  await leave('errors', "Write-Error 'it is broken'; no-such-command; 'up'", 'PowerShell');
-  assert.match(told(0), /it is broken[\s\S]*no-such-command/);
-  assert.match(told(0), /^up\r?$/m);
+  await leave('errors', "Write-Error 'it is broken'; Get-Item not-here; 'a \"quoted\" word'; 'up'", 'PowerShell');
+  assert.match(told(0).replace(/\s+/g, ''), /itisbroken.*not-here/); // it breaks its lines where a window would end
+  assert.match(told(0), /^a "quoted" word\r?\nup\r?$/m);
   assert.doesNotMatch(told(0), /CLIXML|<Objs/);
 });
 

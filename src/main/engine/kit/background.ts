@@ -28,7 +28,8 @@ const look = async (pids: number[], group: number): Promise<(Program & {inGroup:
   const members = group && BASH ? numbers(await said(BASH, ['-c', membersLine(String(group))])) : [];
   const all = [...new Set([...pids, ...members])];
   if (!all.length) return [];
-  const line = `Get-Process -Id ${all.join()} -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $([DateTimeOffset]::new($_.StartTime).ToUnixTimeMilliseconds()) $($_.ProcessName)" }; 'all'`;
+  // Not Get-Process: for a command out of a module PowerShell may look through all modules of the computer first
+  const line = `foreach ($id in ${all.join()}) { try { $p = [Diagnostics.Process]::GetProcessById($id); "$id $([DateTimeOffset]::new($p.StartTime).ToUnixTimeMilliseconds()) $($p.ProcessName)" } catch {} }; 'all'`;
   const list = await said('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', line]);
   return !/^all\s*$/m.test(list) ? null : list.split('\n').flatMap(text => {
     const [, pid, since, name] = /^(\d+) (\d+) (.*?)\s*$/.exec(text) || [];
